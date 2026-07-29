@@ -57,10 +57,19 @@ npm run dev              # http://localhost:3200
 |---|---|
 | `GET /api/poll` | cron: poll all due watchers (Bearer `CRON_SECRET`) |
 | `GET /api/health[?watchdog=1]` | status JSON / cron watchdog + heartbeat |
-| `GET/POST /api/watchers` · `PATCH/DELETE /api/watchers/[id]` | CRUD (writes need `x-edit-key`) |
+| `GET/POST /api/watchers` · `PATCH/DELETE /api/watchers/[id]` | CRUD — **all need `x-edit-key`** (reads are private) |
 | `POST /api/watchers/[id]/poll` | check one watcher now |
-| `GET /api/watchers/[id]/status?live=1` | tracked showtimes + live seat-map preview |
+| `GET /api/watchers/[id]/status?live=1` | tracked showtimes + live seat-map preview (key-gated) |
+| `GET /api/activity[?watcherId=]` | recent poll log (key-gated) |
 | `POST /api/cineplex/seatmap` | normalized seat map (+ match) for a session |
+| `GET /api/cineplex/sample-layout?theatreId=&filmId=` | real auditorium rows for the wizard |
 | `GET /api/cineplex/{theatres,movies,dates}` | catalog proxies for the UI |
-| `GET /api/test-alert?key=` | fire a sample alert |
+| `GET /api/test-alert` | fire a sample alert (`x-edit-key` or `?key=CRON_SECRET`) |
 | `POST /api/telegram` | bot webhook (`/start`, `/list`, `/pause_all`, `/resume_all`) |
+
+## Watch options
+Date: **any day**, **pick specific days** (multi-select), or **date range** — each composable with a
+**weekday filter** (e.g. every Sat, even for unpublished weeks) and an **earliest/latest showtime** window.
+Seats: acceptable **rows** (seeded from the real auditorium), **seat-number range**, **min seats together**,
+**skip N side seats**. Plus **format/experience** filter and **notify-only-on-reopen** (sell-out → free).
+A fixed-date watcher auto-completes (`done`) once its last date passes.
