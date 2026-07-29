@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, parseSeatLabel } from '../lib/cineplex/seats';
-import { summarize, desiredDates, cadence } from '../lib/watchers';
+import { summarize, desiredDates, cadence, inTimeWindow } from '../lib/watchers';
 import type { Session, Watcher } from '../lib/types';
 
 test('parseSeatLabel handles single + double letters and zero-pad', () => {
@@ -35,10 +35,12 @@ test('summarize compresses contiguous ranges per row', () => {
 
 const baseWatcher = (over: Partial<Watcher>): Watcher => ({
   id: 'x', label: 'l', status: 'active', film_id: 1, movie_title: 'm', poster_url: null,
-  theatre_ids: [1], theatre_names: ['t'], target_date: null, date_range_start: null, date_range_end: null,
-  format_filter: null, rules: { rowLetters: ['A'], seatMin: 1, seatMax: 9, minContiguous: 1, excludeSideSeats: 0 },
+  theatre_ids: [1], theatre_names: ['t'], target_date: null, target_dates: null, date_range_start: null, date_range_end: null,
+  weekdays: null, earliest_hour: null, latest_hour: null, format_filter: null, notify_on_reopen: false,
+  rules: { rowLetters: ['A'], seatMin: 1, seatMax: 9, minContiguous: 1, excludeSideSeats: 0 },
   channels: { email: true, telegram: true }, next_poll_at: '', poll_interval_sec: 900, created_at: '', ...over,
 });
+// 2026-08-01 is a Saturday; 08-02 Sun; 08-03 Mon ... 08-08 Sat
 const published = ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07', '2026-08-08'];
 
 test('desiredDates: specific date only when published', () => {
@@ -53,6 +55,28 @@ test('desiredDates: range intersects published', () => {
 
 test('desiredDates: any-day is capped to 7', () => {
   assert.equal(desiredDates(baseWatcher({}), published).length, 7);
+});
+
+test('desiredDates: multi-pick specific days, published only', () => {
+  const w = baseWatcher({ target_dates: ['2026-08-02', '2026-08-05', '2026-12-25'] });
+  assert.deepEqual(desiredDates(w, published), ['2026-08-02', '2026-08-05']);
+});
+
+test('desiredDates: weekday filter keeps only Saturdays (Sat=6)', () => {
+  const w = baseWatcher({ weekdays: [6] }); // any day, Saturdays only
+  assert.deepEqual(desiredDates(w, published), ['2026-08-01', '2026-08-08']);
+});
+
+test('desiredDates: weekday filter composes with range', () => {
+  const w = baseWatcher({ date_range_start: '2026-08-01', date_range_end: '2026-08-08', weekdays: [0, 6] }); // Sat+Sun
+  assert.deepEqual(desiredDates(w, published), ['2026-08-01', '2026-08-02', '2026-08-08']);
+});
+
+test('inTimeWindow: earliest/latest hour on ET wall-clock', () => {
+  const w = baseWatcher({ earliest_hour: 17, latest_hour: 22 });
+  assert.equal(inTimeWindow(w, '2026-08-01T19:30:00'), true);
+  assert.equal(inTimeWindow(w, '2026-08-01T12:00:00'), false);
+  assert.equal(inTimeWindow(w, '2026-08-01T23:00:00'), false);
 });
 
 const sess = (utcOffsetMs: number, seatsRemaining = 100): Session => ({

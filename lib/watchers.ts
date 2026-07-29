@@ -15,11 +15,27 @@ const ANY_DAY_CAP = 7;            // "any bookable day" -> only seat-scan the ne
 const SEAT_FETCH_BUDGET = 40;     // max seat-map fetches per watcher per cycle
 const NEAR_MS = 2 * HOUR;         // "near showtime" => always re-check + fast cadence
 
+// day-of-week for a 'YYYY-MM-DD' string (0=Sun..6=Sat), tz-independent
+function dow(d: string): number { return new Date(d + 'T12:00:00Z').getUTCDay(); }
+
 function desiredDates(w: Watcher, published: string[]): string[] {
-  if (w.target_date) return published.includes(w.target_date) ? [w.target_date] : [];
-  if (w.date_range_start && w.date_range_end)
-    return published.filter((d) => d >= w.date_range_start! && d <= w.date_range_end!);
-  return published.slice(0, ANY_DAY_CAP); // any bookable day, bounded
+  const pub = new Set(published);
+  const wd = w.weekdays && w.weekdays.length ? new Set(w.weekdays) : null;
+  let base: string[];
+  if (w.target_dates && w.target_dates.length) base = w.target_dates.filter((d) => pub.has(d));
+  else if (w.date_range_start && w.date_range_end) base = published.filter((d) => d >= w.date_range_start! && d <= w.date_range_end!);
+  else if (w.target_date) base = pub.has(w.target_date) ? [w.target_date] : [];
+  else base = wd ? published : published.slice(0, ANY_DAY_CAP); // any: bounded unless a weekday filter narrows it
+  return wd ? base.filter((d) => wd.has(dow(d))) : base;
+}
+
+// local ET hour (0-23) from an ET wall-clock ISO string "YYYY-MM-DDTHH:mm:ss"
+function localHour(iso: string): number { return Number(iso.slice(11, 13)); }
+function inTimeWindow(w: Watcher, iso: string): boolean {
+  const h = localHour(iso);
+  if (w.earliest_hour != null && h < w.earliest_hour) return false;
+  if (w.latest_hour != null && h > w.latest_hour) return false;
+  return true;
 }
 
 async function log(watcher_id: string | null, outcome: string, note = '') {
@@ -71,6 +87,7 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
       for (const s of sessions) {
         if (s.isInThePast || !s.isReservedSeating || !s.isEnabledOnline) continue;
         if (w.format_filter && !s.experienceTypes.some((x) => x.toLowerCase().includes(w.format_filter!.toLowerCase()))) continue;
+        if (!inTimeWindow(w, s.startDateTime)) continue;
         candidates.push({ s, theatreId, tName });
       }
     }
@@ -87,7 +104,7 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
     const prev = seen.get(s.showtimeId);
     const prevSig = prev?.last_signature ?? '';
 
-    if (s.isSoldOut) { await upsertSeen(w.id, s, theatreId, ''); continue; }
+    if (s.isSoldOut) { await upsertSeen(w.id, s, theatreId, '', s.buyUrl); continue; }
 
     const near = msUntil(s.startDateTimeUtc) < NEAR_MS;
     const countChanged = !prev || prev.seats_remaining !== s.seatsRemaining;
@@ -106,8 +123,10 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
       } catch (e) { await log(w.id, 'seatmap_error', `${s.showtimeId}: ${(e as Error).message}`); continue; }
     }
 
-    await upsertSeen(w.id, s, theatreId, sig);
-    if (sig && sig !== prevSig) {
+    await upsertSeen(w.id, s, theatreId, sig, s.buyUrl);
+    const prevSoldOut = !!prev && prev.seats_remaining === 0;
+    const reopenOk = !w.notify_on_reopen || prevSoldOut; // reopen-mode: only after a sell-out
+    if (sig && sig !== prevSig && reopenOk) {
       const seatsLabel = summarize(matched);
       const when = fmtWhen(s.startDateTime);
       const fmt = s.experienceTypes.join(', ');
@@ -141,11 +160,11 @@ export function summarize(seats: string[]): string {
   }).join(', ');
 }
 
-async function upsertSeen(watcher_id: string, s: Session, theatreId: number, sig: string) {
+async function upsertSeen(watcher_id: string, s: Session, theatreId: number, sig: string, buyUrl = '') {
   await svc().from('showtimes_seen').upsert({
     watcher_id, showtime_id: s.showtimeId, theatre_id: theatreId,
     starts_at: s.startDateTimeUtc, format: s.experienceTypes.join(', '),
-    last_signature: sig, seats_remaining: s.seatsRemaining, updated_at: new Date().toISOString(),
+    last_signature: sig, seats_remaining: s.seatsRemaining, buy_url: buyUrl, updated_at: new Date().toISOString(),
   }, { onConflict: 'watcher_id,showtime_id' });
 }
 
@@ -174,4 +193,4 @@ export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
   return { polled };
 }
 
-export { desiredDates, cadence };
+export { desiredDates, cadence, inTimeWindow };

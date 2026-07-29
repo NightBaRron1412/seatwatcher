@@ -4,7 +4,9 @@ import { svc } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-const EDITABLE = ['label', 'status', 'target_date', 'date_range_start', 'date_range_end', 'format_filter', 'rules', 'channels', 'theatre_ids', 'theatre_names'];
+const EDITABLE = ['label', 'status', 'target_date', 'target_dates', 'date_range_start', 'date_range_end',
+  'weekdays', 'earliest_hour', 'latest_hour', 'format_filter', 'notify_on_reopen', 'rules', 'channels',
+  'theatre_ids', 'theatre_names', 'movie_title', 'film_id', 'poster_url'];
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });

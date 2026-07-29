@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { bookableDates, listSessions } from '@/lib/cineplex/catalog';
+import { getSeatMap } from '@/lib/cineplex/seats';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
+// GET /api/cineplex/sample-layout?theatreId=&filmId=
+// Finds a representative bookable session and returns its real auditorium map,
+// so the wizard shows ACTUAL rows/seats instead of a generic A–Z grid.
+export async function GET(req: NextRequest) {
+  const p = new URL(req.url).searchParams;
+  const theatreId = Number(p.get('theatreId'));
+  const filmId = Number(p.get('filmId'));
+  if (!theatreId || !filmId) return NextResponse.json({ error: 'theatreId, filmId required' }, { status: 400 });
+  try {
+    const dates = await bookableDates(filmId);
+    for (const date of dates.slice(0, 4)) {
+      const sessions = await listSessions(theatreId, filmId, date);
+      const s = sessions.find((x) => !x.isInThePast && x.isReservedSeating && x.isEnabledOnline);
+      if (s) {
+        const map = await getSeatMap(theatreId, s.showtimeId);
+        const rows = map.map((r) => ({ row: r.row, min: r.seats[0]?.num, max: r.seats[r.seats.length - 1]?.num }));
+        return NextResponse.json({ showtimeId: s.showtimeId, when: s.startDateTime, map, rows });
+      }
+    }
+    return NextResponse.json({ error: 'no bookable reserved-seating session found' }, { status: 404 });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+  }
+}

@@ -60,10 +60,15 @@ export interface Watcher {
   poster_url: string | null;
   theatre_ids: number[];
   theatre_names: string[];
-  target_date: string | null;      // 'YYYY-MM-DD' single day, or null = any bookable day
+  target_date: string | null;      // legacy single day (still honored)
+  target_dates: string[] | null;   // multi-pick specific days 'YYYY-MM-DD'
   date_range_start: string | null;
   date_range_end: string | null;
+  weekdays: number[] | null;        // 0=Sun..6=Sat; null/empty = all days
+  earliest_hour: number | null;     // local ET hour 0-23; null = any
+  latest_hour: number | null;
   format_filter: string | null;    // substring match on experienceTypes, nullable
+  notify_on_reopen: boolean;        // only alert when a showtime goes sold-out -> available
   rules: SeatRule;
   channels: { email: boolean; telegram: boolean };
   next_poll_at: string;
