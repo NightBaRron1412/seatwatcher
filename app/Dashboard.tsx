@@ -28,13 +28,14 @@ export default function Dashboard() {
   useEffect(() => { setKey(localStorage.getItem('sw_key') || ''); }, []);
   const unlocked = !!key;
 
-  const load = useCallback(async () => {
-    const r = await fetch('/api/watchers').then((x) => x.json()).catch(() => []);
+  const load = useCallback(async (k: string) => {
+    if (!k) { setWatchers([]); setLoading(false); return; }
+    const r = await fetch('/api/watchers', { headers: { 'x-edit-key': k } }).then((x) => x.json()).catch(() => []);
     const list: Watcher[] = Array.isArray(r) ? r : [];
     list.sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9) || (a.created_at < b.created_at ? 1 : -1));
     setWatchers(list); setLoading(false);
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(key); }, [load, key]);
   useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => {}); }, []);
 
   const ensureCatalog = () => {
@@ -49,18 +50,18 @@ export default function Dashboard() {
 
   const patch = async (id: string, body: object, ok: string) => {
     const r = await fetch(`/api/watchers/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-edit-key': key }, body: JSON.stringify(body) });
-    if (r.ok) { toast(ok, 'ok'); load(); } else toast('Action failed', 'err');
+    if (r.ok) { toast(ok, 'ok'); load(key); } else toast('Action failed', 'err');
   };
   const del = async (id: string) => {
     if (!confirm('Delete this watcher?')) return;
     const r = await fetch(`/api/watchers/${id}`, { method: 'DELETE', headers: { 'x-edit-key': key } });
-    if (r.ok) { toast('Deleted', 'ok'); load(); } else toast('Delete failed', 'err');
+    if (r.ok) { toast('Deleted', 'ok'); load(key); } else toast('Delete failed', 'err');
   };
   const checkNow = async (id: string) => {
     toast('Checking now…', 'info');
     const r = await fetch(`/api/watchers/${id}/poll`, { method: 'POST', headers: { 'x-edit-key': key } });
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { toast(`Checked — ${d.note || 'done'}`, 'ok'); load(); } else toast(d.error || 'Check failed', 'err');
+    if (r.ok) { toast(`Checked — ${d.note || 'done'}`, 'ok'); load(key); } else toast(d.error || 'Check failed', 'err');
   };
   const testAlert = async () => {
     toast('Sending test alert…', 'info');
@@ -98,12 +99,12 @@ export default function Dashboard() {
               <p style={{ marginTop: 8 }}>{unlocked ? 'Create one to start watching seats.' : 'Unlock with your edit key to create a watcher.'}</p>
             </div>
           : <div className="grid">
-              {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} />)}
+              {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} editKey={key} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} />)}
             </div>}
 
       {wizard && (
         <Wizard movies={movies} theatres={theatres} editKey={key} editing={editing}
-          onClose={() => setWizard(false)} onSaved={() => { setWizard(false); load(); }} />
+          onClose={() => setWizard(false)} onSaved={() => { setWizard(false); load(key); }} />
       )}
     </div>
   );
@@ -113,8 +114,8 @@ interface TrackedRow { showtime_id: number; starts_at: string; format: string; l
 interface Meta { lastCheckedAt: string | null; nextPollAt: string | null; pollIntervalSec: number; status: string }
 interface Preview { map: SeatMap; match?: { matchedSeats: string[] } }
 
-function WatcherCard({ w, unlocked, onEdit, onPatch, onDelete, onCheck }: {
-  w: Watcher; unlocked: boolean; onEdit: (w: Watcher) => void;
+function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck }: {
+  w: Watcher; unlocked: boolean; editKey: string; onEdit: (w: Watcher) => void;
   onPatch: (id: string, b: object, ok: string) => void; onDelete: (id: string) => void; onCheck: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -126,7 +127,7 @@ function WatcherCard({ w, unlocked, onEdit, onPatch, onDelete, onCheck }: {
 
   const expand = async () => {
     const next = !open; setOpen(next);
-    if (next) { setBusy(true); const d = await fetch(`/api/watchers/${w.id}/status?live=1`).then((x) => x.json()).catch(() => null); setStatus(d); setBusy(false); }
+    if (next) { setBusy(true); const d = await fetch(`/api/watchers/${w.id}/status?live=1`, { headers: { 'x-edit-key': editKey } }).then((x) => x.json()).catch(() => null); setStatus(d); setBusy(false); }
   };
 
   return (

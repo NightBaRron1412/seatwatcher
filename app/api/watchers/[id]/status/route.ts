@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authed } from '@/lib/auth';
 import { getSeatMap } from '@/lib/cineplex/seats';
 import { matchSeats } from '@/lib/match';
 import { svc } from '@/lib/supabase';
@@ -11,6 +12,7 @@ export const maxDuration = 30;
 // Returns tracked showtimes (from DB) + optionally a live seat-map preview of the
 // soonest bookable tracked session (one fetch, bounded cost).
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const { id } = await params;
   const db = svc();
   const { data: w } = await db.from('watchers').select('*').eq('id', id).maybeSingle();

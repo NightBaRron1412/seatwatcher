@@ -4,7 +4,8 @@ import { svc } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const { data, error } = await svc().from('watchers').select('*').order('created_at', { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);

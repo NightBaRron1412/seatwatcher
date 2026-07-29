@@ -29,6 +29,22 @@ function desiredDates(w: Watcher, published: string[]): string[] {
   return wd ? base.filter((d) => wd.has(dow(d))) : base;
 }
 
+// today's date in America/Toronto as 'YYYY-MM-DD'
+function todayET(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+// the last calendar date a fixed-date watcher cares about; null = open-ended (any day)
+function latestTarget(w: Watcher): string | null {
+  if (w.target_dates && w.target_dates.length) return w.target_dates.slice().sort().pop()!;
+  if (w.date_range_end) return w.date_range_end;
+  if (w.target_date) return w.target_date;
+  return null;
+}
+export function isExpired(w: Watcher, today = todayET()): boolean {
+  const lt = latestTarget(w);
+  return lt != null && lt < today;
+}
+
 // local ET hour (0-23) from an ET wall-clock ISO string "YYYY-MM-DDTHH:mm:ss"
 function localHour(iso: string): number { return Number(iso.slice(11, 13)); }
 function inTimeWindow(w: Watcher, iso: string): boolean {
@@ -59,10 +75,18 @@ interface Candidate { s: Session; theatreId: number; tName: string }
 
 export async function pollWatcher(w: Watcher): Promise<{ interval: number; note: string }> {
   const db = svc();
+
+  // ---- Terminal: fixed date(s) already in the past -> done, stop polling ----
+  if (isExpired(w)) {
+    if (w.status !== 'done') await db.from('watchers').update({ status: 'done' }).eq('id', w.id);
+    await log(w.id, 'done', 'target date passed');
+    return { interval: 86400, note: 'done' };
+  }
+
   const published = await bookableDates(w.film_id);
   const dates = desiredDates(w, published);
 
-  // ---- Phase A: desired date(s) not yet published ----
+  // ---- Phase A: desired date(s) not yet published (future, not yet released) ----
   if (dates.length === 0) {
     if (w.status !== 'waiting_schedule')
       await db.from('watchers').update({ status: 'waiting_schedule' }).eq('id', w.id);

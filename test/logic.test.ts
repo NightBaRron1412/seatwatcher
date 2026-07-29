@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, parseSeatLabel } from '../lib/cineplex/seats';
-import { summarize, desiredDates, cadence, inTimeWindow } from '../lib/watchers';
+import { summarize, desiredDates, cadence, inTimeWindow, isExpired } from '../lib/watchers';
 import type { Session, Watcher } from '../lib/types';
 
 test('parseSeatLabel handles single + double letters and zero-pad', () => {
@@ -70,6 +70,16 @@ test('desiredDates: weekday filter keeps only Saturdays (Sat=6)', () => {
 test('desiredDates: weekday filter composes with range', () => {
   const w = baseWatcher({ date_range_start: '2026-08-01', date_range_end: '2026-08-08', weekdays: [0, 6] }); // Sat+Sun
   assert.deepEqual(desiredDates(w, published), ['2026-08-01', '2026-08-02', '2026-08-08']);
+});
+
+test('isExpired: fixed date in the past is done; future/any-day is not', () => {
+  const today = '2026-08-10';
+  assert.equal(isExpired(baseWatcher({ target_date: '2026-08-01' }), today), true);
+  assert.equal(isExpired(baseWatcher({ target_dates: ['2026-08-02', '2026-08-05'] }), today), true);
+  assert.equal(isExpired(baseWatcher({ target_dates: ['2026-08-02', '2026-08-20'] }), today), false); // one still future
+  assert.equal(isExpired(baseWatcher({ date_range_start: '2026-08-01', date_range_end: '2026-08-09' }), today), true);
+  assert.equal(isExpired(baseWatcher({ date_range_end: '2026-08-15' }), today), false);
+  assert.equal(isExpired(baseWatcher({}), today), false); // any day never expires
 });
 
 test('inTimeWindow: earliest/latest hour on ET wall-clock', () => {
