@@ -1,0 +1,177 @@
+// Two-phase poll engine: waiting_schedule (Phase A) + active seat watch (Phase B).
+// Cost-aware: pre-filters by the free seatsRemaining, orders soonest-first, budgets
+// seat-map fetches per cycle, and uses UTC timestamps for all time math.
+import { bookableDates, listSessions } from './cineplex/catalog';
+import { getSeatMap } from './cineplex/seats';
+import { matchSeats, matchSignature } from './match';
+import { email, seatAlertHtml } from './notify/email';
+import { tg } from './notify/telegram';
+import { svc } from './supabase';
+import { fmtWhen, msUntil } from './time';
+import type { Session, Watcher } from './types';
+
+const HOUR = 3600e3;
+const ANY_DAY_CAP = 7;            // "any bookable day" -> only seat-scan the next N days
+const SEAT_FETCH_BUDGET = 40;     // max seat-map fetches per watcher per cycle
+const NEAR_MS = 2 * HOUR;         // "near showtime" => always re-check + fast cadence
+
+function desiredDates(w: Watcher, published: string[]): string[] {
+  if (w.target_date) return published.includes(w.target_date) ? [w.target_date] : [];
+  if (w.date_range_start && w.date_range_end)
+    return published.filter((d) => d >= w.date_range_start! && d <= w.date_range_end!);
+  return published.slice(0, ANY_DAY_CAP); // any bookable day, bounded
+}
+
+async function log(watcher_id: string | null, outcome: string, note = '') {
+  try { await svc().from('poll_log').insert({ watcher_id, outcome, note }); } catch {}
+}
+
+function cadence(sessions: Session[]): number {
+  let soonest = Infinity, tight = false;
+  for (const s of sessions) {
+    const dt = msUntil(s.startDateTimeUtc);
+    if (dt > 0 && dt < soonest) soonest = dt;
+    if (s.seatsRemaining > 0 && s.seatsRemaining <= 15) tight = true;
+  }
+  if (soonest < NEAR_MS || tight) return 60;
+  if (soonest < 24 * HOUR) return 300;
+  return 900;
+}
+
+interface Seen { showtime_id: number; last_signature: string; seats_remaining: number | null }
+interface Candidate { s: Session; theatreId: number; tName: string }
+
+export async function pollWatcher(w: Watcher): Promise<{ interval: number; note: string }> {
+  const db = svc();
+  const published = await bookableDates(w.film_id);
+  const dates = desiredDates(w, published);
+
+  // ---- Phase A: desired date(s) not yet published ----
+  if (dates.length === 0) {
+    if (w.status !== 'waiting_schedule')
+      await db.from('watchers').update({ status: 'waiting_schedule' }).eq('id', w.id);
+    return { interval: 900, note: 'waiting_schedule' };
+  }
+  if (w.status === 'waiting_schedule') {
+    const msg = `📅 Schedule released for <b>${w.movie_title}</b> — now watching seats.`;
+    if (w.channels.telegram) await tg(msg);
+    if (w.channels.email) await email(`Schedule released: ${w.movie_title}`, `<p>${msg}</p>`);
+    await db.from('watchers').update({ status: 'active' }).eq('id', w.id);
+    await log(w.id, 'schedule_released', dates.join(','));
+  }
+
+  // ---- gather candidate sessions across theatres × dates ----
+  const candidates: Candidate[] = [];
+  for (const theatreId of w.theatre_ids) {
+    const tName = w.theatre_names[w.theatre_ids.indexOf(theatreId)] || String(theatreId);
+    for (const date of dates) {
+      let sessions: Session[];
+      try { sessions = await listSessions(theatreId, w.film_id, date); }
+      catch (e) { await log(w.id, 'showtimes_error', `${theatreId}/${date}: ${(e as Error).message}`); continue; }
+      for (const s of sessions) {
+        if (s.isInThePast || !s.isReservedSeating || !s.isEnabledOnline) continue;
+        if (w.format_filter && !s.experienceTypes.some((x) => x.toLowerCase().includes(w.format_filter!.toLowerCase()))) continue;
+        candidates.push({ s, theatreId, tName });
+      }
+    }
+  }
+  // soonest first — so the seat-fetch budget is spent on the most urgent showtimes
+  candidates.sort((a, b) => msUntil(a.s.startDateTimeUtc) - msUntil(b.s.startDateTimeUtc));
+
+  // existing state for dedupe (one read)
+  const { data: seenRows } = await db.from('showtimes_seen').select('showtime_id,last_signature,seats_remaining').eq('watcher_id', w.id);
+  const seen = new Map<number, Seen>((seenRows || []).map((r: Seen) => [r.showtime_id, r]));
+
+  let fetches = 0, alerts = 0, truncated = 0;
+  for (const { s, theatreId, tName } of candidates) {
+    const prev = seen.get(s.showtimeId);
+    const prevSig = prev?.last_signature ?? '';
+
+    if (s.isSoldOut) { await upsertSeen(w.id, s, theatreId, ''); continue; }
+
+    const near = msUntil(s.startDateTimeUtc) < NEAR_MS;
+    const countChanged = !prev || prev.seats_remaining !== s.seatsRemaining;
+    const needFetch = near || countChanged || prev === undefined;
+
+    let sig = prevSig;
+    let matched: string[] = [];
+    if (needFetch) {
+      if (fetches >= SEAT_FETCH_BUDGET) { truncated++; continue; } // defer; keep prev state, don't alter
+      try {
+        const map = await getSeatMap(theatreId, s.showtimeId);
+        const m = matchSeats(map, w.rules);
+        sig = matchSignature(m);
+        matched = m.matchedSeats;
+        fetches++;
+      } catch (e) { await log(w.id, 'seatmap_error', `${s.showtimeId}: ${(e as Error).message}`); continue; }
+    }
+
+    await upsertSeen(w.id, s, theatreId, sig);
+    if (sig && sig !== prevSig) {
+      const seatsLabel = summarize(matched);
+      const when = fmtWhen(s.startDateTime);
+      const fmt = s.experienceTypes.join(', ');
+      if (w.channels.telegram)
+        await tg(`🎟️ <b>${w.movie_title}</b>\n${tName} · ${when}\nSeats: <b>${seatsLabel}</b> (${fmt || 'Regular'})`, s.buyUrl);
+      if (w.channels.email)
+        await email(`🎟️ Seat found: ${w.movie_title} — ${seatsLabel}`,
+          seatAlertHtml({ movie: w.movie_title, theatre: tName, when, seats: seatsLabel, format: fmt, buyUrl: s.buyUrl }));
+      await db.from('showtimes_seen').update({ notified_at: new Date().toISOString() }).eq('watcher_id', w.id).eq('showtime_id', s.showtimeId);
+      alerts++;
+    }
+  }
+
+  await purgePast(w.id);
+  const interval = cadence(candidates.map((c) => c.s));
+  await log(w.id, 'polled', `sessions=${candidates.length} fetches=${fetches} alerts=${alerts}${truncated ? ` deferred=${truncated}` : ''} interval=${interval}s`);
+  return { interval, note: `sessions=${candidates.length} alerts=${alerts}` };
+}
+
+// compress ["J5","J6","J7"] -> "J5–J7"; multiple rows joined by ", "
+export function summarize(seats: string[]): string {
+  if (!seats.length) return '';
+  const byRow: Record<string, number[]> = {};
+  for (const s of seats) {
+    const m = s.match(/^([A-Za-z]+)(\d+)$/); if (!m) continue;
+    (byRow[m[1]] ||= []).push(Number(m[2]));
+  }
+  return Object.entries(byRow).map(([row, nums]) => {
+    nums.sort((a, b) => a - b);
+    return `${row}${nums[0]}${nums.length > 1 ? '–' + row + nums[nums.length - 1] : ''}`;
+  }).join(', ');
+}
+
+async function upsertSeen(watcher_id: string, s: Session, theatreId: number, sig: string) {
+  await svc().from('showtimes_seen').upsert({
+    watcher_id, showtime_id: s.showtimeId, theatre_id: theatreId,
+    starts_at: s.startDateTimeUtc, format: s.experienceTypes.join(', '),
+    last_signature: sig, seats_remaining: s.seatsRemaining, updated_at: new Date().toISOString(),
+  }, { onConflict: 'watcher_id,showtime_id' });
+}
+
+async function purgePast(watcher_id: string) {
+  try { await svc().from('showtimes_seen').delete().eq('watcher_id', watcher_id).lt('starts_at', new Date().toISOString()); } catch {}
+}
+
+// select due watchers and poll them, updating next_poll_at
+export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
+  const db = svc();
+  const { data: due } = await db.from('watchers').select('*')
+    .in('status', ['active', 'waiting_schedule']).lte('next_poll_at', new Date().toISOString()).limit(limit);
+  let polled = 0;
+  for (const w of (due || []) as Watcher[]) {
+    try {
+      const { interval } = await pollWatcher(w);
+      await db.from('watchers').update({
+        next_poll_at: new Date(Date.now() + interval * 1000).toISOString(), poll_interval_sec: interval,
+      }).eq('id', w.id);
+    } catch (e) {
+      await log(w.id, 'poll_error', (e as Error).message);
+      await db.from('watchers').update({ next_poll_at: new Date(Date.now() + 600e3).toISOString() }).eq('id', w.id);
+    }
+    polled++;
+  }
+  return { polled };
+}
+
+export { desiredDates, cadence };

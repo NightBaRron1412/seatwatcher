@@ -1,0 +1,35 @@
+// All Cineplex HTTP lives here. Undocumented endpoints — cache, throttle, fail soft.
+const BASE = 'https://apis.cineplex.com/prod';
+const KEY = process.env.CINEPLEX_SUB_KEY || 'REDACTED';
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+
+const headers = () => ({ 'Ocp-Apim-Subscription-Key': KEY, Accept: 'application/json', 'User-Agent': UA });
+
+// tiny in-process throttle: min gap between gateway calls
+let last = 0;
+const GAP_MS = 250;
+async function throttle() {
+  const wait = last + GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  last = Date.now();
+}
+
+export async function cpxGet<T>(path: string, tries = 3): Promise<T> {
+  let err: unknown;
+  for (let i = 0; i < tries; i++) {
+    await throttle();
+    try {
+      const res = await fetch(BASE + path, { headers: headers(), cache: 'no-store' });
+      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`);
+      return (await res.json()) as T;
+    } catch (e) {
+      err = e;
+      await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+  throw err instanceof Error ? err : new Error('cpxGet failed');
+}
+
+export { BASE };
