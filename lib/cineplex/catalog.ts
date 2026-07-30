@@ -7,8 +7,24 @@ interface RawTheatre {
   theatreId: number; theatreName: string; shortTheatreName: string; theatreUrl: string;
   location?: { address?: string; city?: string };
 }
-export async function listTheatres(): Promise<Theatre[]> {
-  const r = await cpxGet<Record<string, RawTheatre[]>>('/cpx/theatrical/api/v1/theatres?language=en');
+export interface Geo { lat?: number; lon?: number; postalCode?: string; city?: string; region?: string }
+// Default location so the "nearby" group centers on the GTA (Fairview Mall), not Montréal.
+const DEFAULT_GEO: Geo = {
+  lat: Number(process.env.DEFAULT_LAT ?? 43.77563), lon: Number(process.env.DEFAULT_LON ?? -79.345296),
+  postalCode: process.env.DEFAULT_POSTAL ?? 'M2J', city: process.env.DEFAULT_CITY ?? 'Toronto', region: 'Ontario',
+};
+
+// Returns theatres in relevance order (favourites → nearby-by-distance → others), NOT alphabetized,
+// so the closest GTA theatres surface first. Search/filter in the UI handles the long tail.
+export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
+  const p = new URLSearchParams({ language: 'en' });
+  if (geo.lat != null && geo.lon != null) {
+    p.set('latitude', String(geo.lat)); p.set('longitude', String(geo.lon)); p.set('accuracyKm', '25');
+  }
+  if (geo.postalCode) p.set('postalCode', geo.postalCode);
+  if (geo.city) p.set('city', geo.city);
+  if (geo.region) { p.set('region', geo.region); p.set('regionCode', 'ON'); p.set('country', 'Canada'); }
+  const r = await cpxGet<Record<string, RawTheatre[]>>(`/cpx/theatrical/api/v1/theatres?${p.toString()}`);
   const groups = [r.favouriteTheatres, r.nearbyTheatres, r.otherTheatres].filter(Boolean) as RawTheatre[][];
   const seen = new Set<number>();
   const out: Theatre[] = [];
@@ -21,7 +37,7 @@ export async function listTheatres(): Promise<Theatre[]> {
         theatreUrl: t.theatreUrl, city: t.location?.city, address: t.location?.address,
       });
     }
-  return out.sort((a, b) => a.theatreName.localeCompare(b.theatreName));
+  return out; // relevance order preserved (nearby first)
 }
 
 // ---- Bookable movies (for the live movie list on the site) ----
