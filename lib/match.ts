@@ -25,6 +25,8 @@ export function matchSeats(map: SeatMap, rule: SeatRule): MatchResult {
       run = [];
     };
     for (const s of zone) {
+      // never match accessible seats (wheelchair spaces + their companion seats)
+      if (s.type === 'Wheelchair' || s.type === 'Companion') { flush(); continue; }
       const ok = s.status === 'Available' && s.num >= min && s.num <= max;
       if (ok) { total++; run.push(s); } else flush();
     }

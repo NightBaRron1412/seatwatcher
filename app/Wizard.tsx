@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Movie, SeatMap, Theatre, Watcher } from '@/lib/types';
 import { toast } from './Toast';
+import SeatGrid from './SeatGrid';
 
 const A2Z = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 const WD = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]] as const;
@@ -212,7 +213,7 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
               <button type="button" key={L} className={`rl ${rows.includes(L) ? 'on' : ''}`} onClick={() => toggle(rows, L, setRows)}>{L}</button>
             ))}
           </div>
-          {layout && <MiniPicker map={layout.map} rows={rows} />}
+          {layout?.map && <SeatGrid map={layout.map} rowHighlight={rows} />}
         </div>
 
         <div className="row2">
@@ -259,23 +260,3 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
   );
 }
 
-// visual auditorium: highlights seats whose row is currently selected
-function MiniPicker({ map, rows }: { map: SeatMap; rows: string[] }) {
-  const sel = new Set(rows);
-  return (
-    <div className="seatmap" style={{ marginTop: 12 }}>
-      <div className="screen" /><div className="screen-label">SCREEN</div>
-      {map.map((r) => {
-        const out: React.ReactNode[] = [];
-        let prev: number | null = null;
-        for (const s of r.seats) {
-          if (prev != null && s.col - prev > 1) out.push(<span key={s.id + '-g'} className="seat gap" />);
-          out.push(<span key={s.id} className={`seat ${sel.has(s.row) ? 'mt' : 'av'}`} title={`${s.row}${s.num}`} />);
-          prev = s.col;
-        }
-        return <div className="smrow" key={r.row}><span className="lbl">{r.row}</span>{out}</div>;
-      })}
-      <div className="legend"><span><i style={{ background: '#58d69a' }} />in your rows</span><span><i style={{ background: '#3f7d5f' }} />other rows</span></div>
-    </div>
-  );
-}

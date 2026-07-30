@@ -1,6 +1,6 @@
 export type SeatStatus = 'Available' | 'Sold' | 'Unknown' | string;
 
-export interface Seat { row: string; num: number; col: number; id: string; status: SeatStatus }
+export interface Seat { row: string; num: number; col: number; id: string; status: SeatStatus; type: string }
 export interface SeatRow { row: string; seats: Seat[] }
 export type SeatMap = SeatRow[];
 

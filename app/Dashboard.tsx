@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SeatMap, Movie, Theatre, Watcher } from '@/lib/types';
 import Wizard from './Wizard';
 import Icon, { Logo } from './Icon';
+import SeatGrid from './SeatGrid';
 import { toast } from './Toast';
 
 function StatusPill({ s }: { s: string }) {
@@ -270,40 +271,13 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
               <div className="map-block">
                 {sel && <div className="map-caption"><Icon name="seat" className="" size={14} /> {fmt(sel.starts_at)} · {tName(sel.theatre_id)}{sel.format ? ` · ${sel.format}` : ''}</div>}
                 {smBusy ? <div style={{ padding: 20 }}><span className="spin" /></div>
-                  : smap && <SeatMapView map={smap.map} matched={smap.matched} />}
+                  : smap && <SeatGrid map={smap.map} matched={smap.matched} />}
               </div>
             )}
           </div>
         )}
       </div>
     </article>
-  );
-}
-
-export function SeatMapView({ map, matched }: { map: SeatMap; matched: string[] }) {
-  const mset = new Set(matched);
-  return (
-    <div>
-      <div className="seatmap">
-        <div className="screen" /><div className="screen-label">SCREEN</div>
-        {map.map((row) => {
-          const out: React.ReactNode[] = [];
-          let prevCol: number | null = null;
-          for (const s of row.seats) {
-            if (prevCol != null && s.col - prevCol > 1) out.push(<span key={s.id + '-g'} className="seat gap" />);
-            const cls = mset.has(s.row + s.num) ? 'mt' : s.status === 'Available' ? 'av' : '';
-            out.push(<span key={s.id} className={`seat ${cls}`} title={`${s.row}${s.num} — ${s.status}`} />);
-            prevCol = s.col;
-          }
-          return <div className="smrow" key={row.row}><span className="lbl">{row.row}</span>{out}</div>;
-        })}
-      </div>
-      <div className="legend">
-        <span><i style={{ background: '#3f7d5f' }} />available</span>
-        <span><i style={{ background: '#58d69a' }} />matches your rule</span>
-        <span><i style={{ background: '#2a231d' }} />taken</span>
-      </div>
-    </div>
   );
 }
 

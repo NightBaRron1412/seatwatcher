@@ -51,6 +51,20 @@ test('minContiguous not met -> no match even if seats exist', () => {
   assert.equal(r.totalAvailable, 4); // counted, but no run of 2
 });
 
+test('wheelchair + companion seats are never matched', () => {
+  const map: SeatMap = [{
+    row: 'A', seats: [
+      { row: 'A', num: 1, col: 1, id: 'a1', status: 'Available', type: 'Wheelchair' },
+      { row: 'A', num: 2, col: 2, id: 'a2', status: 'Available', type: 'Companion' },
+      { row: 'A', num: 3, col: 3, id: 'a3', status: 'Available', type: 'Standard' },
+      { row: 'A', num: 4, col: 4, id: 'a4', status: 'Available', type: 'Standard' },
+    ],
+  }];
+  const r = matchSeats(map, { rowLetters: ['A'], seatMin: 1, seatMax: 9, minContiguous: 2, excludeSideSeats: 0 });
+  assert.equal(r.totalAvailable, 2);            // only the 2 standard seats
+  assert.deepEqual(r.bestBlock, { row: 'A', startSeat: 3, endSeat: 4, length: 2 });
+});
+
 test('sold-out row -> no match', () => {
   const map = [row('G', 'XXXXXXXX')];
   const r = matchSeats(map, { rowLetters: ['G'], seatMin: 1, seatMax: 99, minContiguous: 1, excludeSideSeats: 0 });

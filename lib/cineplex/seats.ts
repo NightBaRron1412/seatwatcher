@@ -22,7 +22,7 @@ export function normalize(layout: RawLayout, avail: RawAvail): SeatMap {
       for (const s of r.seats || []) {
         const p = parseSeatLabel(s.label);
         if (!p) continue;
-        (rows[p.row] ||= []).push({ row: p.row, num: p.num, col: s.column, id: s.id, status: status[s.id] || 'Unknown' });
+        (rows[p.row] ||= []).push({ row: p.row, num: p.num, col: s.column, id: s.id, status: status[s.id] || 'Unknown', type: s.type || 'Standard' });
       }
     }
   }
