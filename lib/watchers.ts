@@ -81,7 +81,8 @@ function cadence(sessions: Session[]): number {
   return 900;
 }
 
-interface Seen { showtime_id: number; last_signature: string; seats_remaining: number | null }
+interface Seen { showtime_id: number; last_signature: string; seats_remaining: number | null; notified_at: string | null }
+const ALERT_COOLDOWN_MS = 6 * HOUR; // don't re-alert the same showtime within this window
 interface Candidate { s: Session; theatreId: number; tName: string }
 
 export async function pollWatcher(w: Watcher): Promise<{ interval: number; note: string }> {
@@ -132,7 +133,7 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
   candidates.sort((a, b) => msUntil(a.s.startDateTimeUtc) - msUntil(b.s.startDateTimeUtc));
 
   // existing state for dedupe (one read)
-  const { data: seenRows } = await db.from('showtimes_seen').select('showtime_id,last_signature,seats_remaining').eq('watcher_id', w.id);
+  const { data: seenRows } = await db.from('showtimes_seen').select('showtime_id,last_signature,seats_remaining,notified_at').eq('watcher_id', w.id);
   const seen = new Map<number, Seen>((seenRows || []).map((r: Seen) => [r.showtime_id, r]));
 
   let fetches = 0, truncated = 0;
@@ -144,8 +145,12 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
     if (s.isSoldOut) { await upsertSeen(w.id, s, theatreId, '', s.buyUrl); continue; }
 
     const near = msUntil(s.startDateTimeUtc) < NEAR_MS;
+    const prevHadMatch = prevSig !== '';
     const countChanged = !prev || prev.seats_remaining !== s.seatsRemaining;
-    const needFetch = near || countChanged || prev === undefined;
+    // Only fetch the seat map when it can change our decision: not-yet-matched (find first match),
+    // near showtime, or reopen-mode watching a sold-out flip. Already-matched sessions aren't re-fetched
+    // every minute — that avoids hammering Cineplex and stops seat-shuffle churn.
+    const needFetch = (!prevHadMatch && (prev === undefined || countChanged)) || near || (w.notify_on_reopen && countChanged);
 
     let sig = prevSig;
     let matched: string[] = [];
@@ -161,10 +166,11 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
     }
 
     await upsertSeen(w.id, s, theatreId, sig, s.buyUrl);
+    // Alert only on a transition INTO having a match (no-match/sold-out -> match), never on seat-set churn.
     const prevSoldOut = !!prev && prev.seats_remaining === 0;
     const reopenOk = !w.notify_on_reopen || prevSoldOut; // reopen-mode: only after a sell-out
-    // A "hit" = a new/changed match (includes first sight of an available match). Dispatched below with a cap.
-    if (sig && sig !== prevSig && reopenOk) hits.push({ s, tName, matched });
+    const cooled = !prev?.notified_at || (Date.now() - new Date(prev.notified_at).getTime() > ALERT_COOLDOWN_MS);
+    if (sig && !prevHadMatch && reopenOk && cooled) hits.push({ s, tName, matched });
   }
 
   // Dispatch: individual alerts up to ALERT_CAP; beyond that, one digest — tight rules ping normally, loose rules can't flood.
