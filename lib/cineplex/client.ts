@@ -1,6 +1,8 @@
 // All Cineplex HTTP lives here. Undocumented endpoints — cache, throttle, fail soft.
 const BASE = 'https://apis.cineplex.com/prod';
-const KEY = process.env.CINEPLEX_SUB_KEY || 'REDACTED';
+// Cineplex's public Azure-APIM subscription key — set via env only (never commit it).
+// It's shipped in Cineplex's own client JS; re-capture from the site if it rotates.
+const KEY = process.env.CINEPLEX_SUB_KEY || '';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
