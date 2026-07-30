@@ -77,5 +77,6 @@ export interface Watcher {
   channels: { email: boolean; telegram: boolean };
   next_poll_at: string;
   poll_interval_sec: number;
+  snooze_until: string | null;
   created_at: string;
 }

@@ -1,12 +1,9 @@
-// All Cineplex HTTP lives here. Undocumented endpoints — cache, throttle, fail soft.
+// All Cineplex HTTP lives here. Undocumented endpoints — cache, throttle, fail soft, self-heal the key.
+import { getKey, refreshKey } from './key';
+
 const BASE = 'https://apis.cineplex.com/prod';
-// Cineplex's public Azure-APIM subscription key — set via env only (never commit it).
-// It's shipped in Cineplex's own client JS; re-capture from the site if it rotates.
-const KEY = process.env.CINEPLEX_SUB_KEY || '';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
-
-const headers = () => ({ 'Ocp-Apim-Subscription-Key': KEY, Accept: 'application/json', 'User-Agent': UA });
 
 // tiny in-process throttle: min gap between gateway calls
 let last = 0;
@@ -19,10 +16,18 @@ async function throttle() {
 
 export async function cpxGet<T>(path: string, tries = 3): Promise<T> {
   let err: unknown;
+  let refreshed = false;
   for (let i = 0; i < tries; i++) {
     await throttle();
     try {
-      const res = await fetch(BASE + path, { headers: headers(), cache: 'no-store' });
+      const key = await getKey();
+      const res = await fetch(BASE + path, { headers: { 'Ocp-Apim-Subscription-Key': key, Accept: 'application/json', 'User-Agent': UA }, cache: 'no-store' });
+      // key rotated/revoked -> re-scrape a working key once, then retry
+      if ((res.status === 401 || res.status === 403) && !refreshed) {
+        refreshed = true;
+        await refreshKey();
+        continue;
+      }
       if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
       if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`);
       const text = await res.text();

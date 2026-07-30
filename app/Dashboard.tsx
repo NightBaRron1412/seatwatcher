@@ -4,6 +4,7 @@ import type { SeatMap, Movie, Theatre, Watcher } from '@/lib/types';
 import Wizard from './Wizard';
 import Icon, { Logo } from './Icon';
 import SeatGrid from './SeatGrid';
+import { SettingsModal, HistoryModal } from './Modals';
 import { toast } from './Toast';
 
 function StatusPill({ s }: { s: string }) {
@@ -26,6 +27,8 @@ export default function Dashboard() {
   const [editing, setEditing] = useState<Watcher | null>(null);
   const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState<{ ok: boolean; problems: string[] } | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [history, setHistory] = useState(false);
 
   // validate a stored key on load; clear it if the server rejects it
   useEffect(() => {
@@ -81,6 +84,9 @@ export default function Dashboard() {
     const d = await r.json().catch(() => ({}));
     if (r.ok) { toast(`Checked — ${d.note || 'done'}`, 'ok'); load(key); } else toast(d.error || 'Check failed', 'err');
   };
+  const snooze = (id: string, hours: number) => patch(id, { snooze_until: new Date(Date.now() + hours * 3600e3).toISOString() }, `Snoozed ${hours >= 24 ? Math.round(hours / 24) + 'd' : hours + 'h'}`);
+  const unsnooze = (id: string) => patch(id, { snooze_until: null }, 'Un-snoozed');
+
   const testAlert = async () => {
     toast('Sending test alert…', 'info');
     let r: Response;
@@ -105,6 +111,8 @@ export default function Dashboard() {
           <div><h1>SeatWatcher</h1><p>Cineplex seat alerts — email &amp; Telegram</p></div>
         </div>
         <div className="topbar-actions">
+          {unlocked && <button className="btn ghost sm" onClick={() => setHistory(true)} title="Alert history"><Icon name="clock" /></button>}
+          {unlocked && <button className="btn ghost sm" onClick={() => setSettings(true)} title="Settings (quiet hours)">⚙</button>}
           {unlocked && <button className="btn ghost sm" onClick={testAlert} title="Send a sample alert"><Icon name="bell" />Test</button>}
           {unlocked && <button className="btn ghost sm" onClick={lock} title="Lock"><Icon name="lock" /></button>}
           {unlocked
@@ -121,13 +129,15 @@ export default function Dashboard() {
         : watchers.length === 0
           ? <Hero unlocked={unlocked} onPrimary={unlocked ? openNew : unlock} />
           : <div className="grid">
-              {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} editKey={key} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} />)}
+              {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} editKey={key} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} onSnooze={snooze} onUnsnooze={unsnooze} />)}
             </div>}
 
       {wizard && (
         <Wizard movies={movies} theatres={theatres} editKey={key} editing={editing}
           onClose={() => setWizard(false)} onSaved={() => { setWizard(false); load(key); }} />
       )}
+      {settings && <SettingsModal editKey={key} onClose={() => setSettings(false)} />}
+      {history && <HistoryModal editKey={key} names={Object.fromEntries(watchers.map((w) => [w.id, w.movie_title]))} onClose={() => setHistory(false)} />}
     </div>
   );
 }
@@ -164,11 +174,14 @@ interface TrackedRow { showtime_id: number; theatre_id: number; starts_at: strin
 interface Meta { lastCheckedAt: string | null; nextPollAt: string | null; pollIntervalSec: number; status: string }
 interface Preview { map: SeatMap; match?: { matchedSeats: string[] } }
 
-function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck }: {
+function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck, onSnooze, onUnsnooze }: {
   w: Watcher; unlocked: boolean; editKey: string; onEdit: (w: Watcher) => void;
   onPatch: (id: string, b: object, ok: string) => void; onDelete: (id: string) => void; onCheck: (id: string) => void;
+  onSnooze: (id: string, hours: number) => void; onUnsnooze: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [snoozeMenu, setSnoozeMenu] = useState(false);
+  const snoozed = !!w.snooze_until && new Date(w.snooze_until).getTime() > Date.now();
   const [status, setStatus] = useState<{ tracked: TrackedRow[]; preview: Preview | null; meta: Meta } | null>(null);
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<TrackedRow | null>(null);
@@ -248,8 +261,21 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
           {unlocked && (w.status === 'paused'
             ? <button className="btn sm" onClick={() => onPatch(w.id, { status: 'active' }, 'Resumed')}>Resume</button>
             : <button className="btn sm" onClick={() => onPatch(w.id, { status: 'paused' }, 'Paused')}>Pause</button>)}
+          {unlocked && (snoozed
+            ? <button className="btn sm" onClick={() => onUnsnooze(w.id)}>😴 Un-snooze</button>
+            : <span style={{ position: 'relative', display: 'inline-flex' }}>
+                <button className="btn sm" onClick={() => setSnoozeMenu((v) => !v)}>😴 Snooze</button>
+                {snoozeMenu && (
+                  <span className="snooze-menu" onMouseLeave={() => setSnoozeMenu(false)}>
+                    {[['2h', 2], ['8h', 8], ['1 day', 24], ['3 days', 72]].map(([lbl, h]) => (
+                      <button key={lbl} className="btn sm ghost" onClick={() => { onSnooze(w.id, h as number); setSnoozeMenu(false); }}>{lbl}</button>
+                    ))}
+                  </span>
+                )}
+              </span>)}
           {unlocked && <button className="btn sm danger" onClick={() => onDelete(w.id)}>Delete</button>}
         </div>
+        {snoozed && <div className="freshness" style={{ marginTop: 10 }}>😴 Snoozed until {fmt(w.snooze_until!)}</div>}
 
         {open && (
           <div className="detail">

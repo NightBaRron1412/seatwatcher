@@ -2,6 +2,7 @@
 // Cost-aware: pre-filters by the free seatsRemaining, orders soonest-first, budgets
 // seat-map fetches per cycle, and uses UTC timestamps for all time math.
 import { bookableDates, listSessions } from './cineplex/catalog';
+import { getConfig, setConfig, inQuietHours, nowHourET, type QuietHours } from './config';
 import { getSeatMap } from './cineplex/seats';
 import { matchSeats, matchSignature } from './match';
 import { email, seatAlertHtml } from './notify/email';
@@ -85,7 +86,7 @@ interface Seen { showtime_id: number; last_signature: string; seats_remaining: n
 const ALERT_COOLDOWN_MS = 6 * HOUR; // don't re-alert the same showtime within this window
 interface Candidate { s: Session; theatreId: number; tName: string }
 
-export async function pollWatcher(w: Watcher): Promise<{ interval: number; note: string }> {
+export async function pollWatcher(w: Watcher, quiet = false): Promise<{ interval: number; note: string }> {
   const db = svc();
 
   // ---- Terminal: fixed date(s) already in the past -> done, stop polling ----
@@ -174,8 +175,11 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
   }
 
   // Dispatch: individual alerts up to ALERT_CAP; beyond that, one digest — tight rules ping normally, loose rules can't flood.
+  // During quiet hours we suppress delivery (matches stay visible in-app + a wake digest is sent when quiet ends).
   let alerts = 0;
-  if (hits.length) {
+  if (hits.length && quiet) {
+    await log(w.id, 'alert_suppressed', `${hits.length} match(es) held (quiet hours)`);
+  } else if (hits.length) {
     if (hits.length <= ALERT_CAP) {
       for (const h of hits) {
         const seatsLabel = summarize(h.matched);
@@ -186,11 +190,13 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
         if (w.channels.email)
           await email(`🎟️ Seat found: ${w.movie_title} — ${seatsLabel}`,
             seatAlertHtml({ movie: w.movie_title, theatre: h.tName, when, seats: seatsLabel, format: fmt, buyUrl: h.s.buyUrl }));
+        await log(w.id, 'alert', `${h.tName} · ${when} · ${seatsLabel} (${fmt || 'Regular'})`);
       }
     } else {
       const appUrl = process.env.APP_BASE_URL || 'https://seatwatcher.vercel.app';
       if (w.channels.telegram) await tg(`🎟️ <b>${w.movie_title}</b>\n${hits.length} showtimes now match your seats — open SeatWatcher to see them.`, appUrl);
       if (w.channels.email) await email(`🎟️ ${w.movie_title}: ${hits.length} matching showtimes`, `<p><b>${w.movie_title}</b> — ${hits.length} showtimes now match your seat rules.</p><p><a href="${appUrl}">Open SeatWatcher</a></p>`);
+      await log(w.id, 'alert', `${hits.length} matching showtimes (digest)`);
     }
     const ids = hits.map((h) => h.s.showtimeId);
     await db.from('showtimes_seen').update({ notified_at: new Date().toISOString() }).eq('watcher_id', w.id).in('showtime_id', ids);
@@ -240,12 +246,22 @@ async function purgePast(watcher_id: string) {
 // select due watchers and poll them, updating next_poll_at
 export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
   const db = svc();
+  const nowIso = new Date().toISOString();
+
+  // quiet hours: suppress delivery now; when quiet ends, send each watcher a "what's available" digest
+  const quietCfg = await getConfig<QuietHours | null>('quiet', null);
+  const quiet = inQuietHours(quietCfg, nowHourET());
+  const wasQuiet = await getConfig<boolean>('last_quiet', false);
+  if (wasQuiet && !quiet) await wakeDigest();
+  if (quiet !== wasQuiet) await setConfig('last_quiet', quiet);
+
   const { data: due } = await db.from('watchers').select('*')
-    .in('status', ['active', 'waiting_schedule']).lte('next_poll_at', new Date().toISOString()).limit(limit);
+    .in('status', ['active', 'waiting_schedule']).lte('next_poll_at', nowIso)
+    .or(`snooze_until.is.null,snooze_until.lte.${nowIso}`).limit(limit);
   let polled = 0;
   for (const w of (due || []) as Watcher[]) {
     try {
-      const { interval } = await pollWatcher(w);
+      const { interval } = await pollWatcher(w, quiet);
       await db.from('watchers').update({
         next_poll_at: new Date(Date.now() + interval * 1000).toISOString(), poll_interval_sec: interval,
       }).eq('id', w.id);
@@ -256,6 +272,21 @@ export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
     polled++;
   }
   return { polled };
+}
+
+// Sent once when quiet hours end: per active watcher, how many showtimes currently match.
+async function wakeDigest() {
+  const db = svc();
+  const appUrl = process.env.APP_BASE_URL || 'https://seatwatcher.vercel.app';
+  const { data: ws } = await db.from('watchers').select('*').in('status', ['active', 'waiting_schedule']);
+  for (const w of (ws || []) as Watcher[]) {
+    const { count } = await db.from('showtimes_seen').select('id', { count: 'exact', head: true })
+      .eq('watcher_id', w.id).neq('last_signature', '').gte('starts_at', new Date().toISOString());
+    if (!count) continue;
+    if (w.channels?.telegram) await tg(`☀️ <b>${w.movie_title}</b>\nGood morning — ${count} showtime(s) currently match your seats.`, appUrl);
+    if (w.channels?.email) await email(`☀️ ${w.movie_title}: ${count} matching showtimes`, `<p>Good morning — <b>${w.movie_title}</b> has ${count} showtime(s) matching your seats right now.</p><p><a href="${appUrl}">Open SeatWatcher</a></p>`);
+    await log(w.id, 'wake_digest', `${count} current matches`);
+  }
 }
 
 export { desiredDates, cadence, inTimeWindow };

@@ -1,6 +1,19 @@
 // Theatres, movies, dates, showtimes. Shapes verified 2026-07-29 (see REPORT.md).
 import { cpxGet } from './client';
+import { svc } from '../supabase';
 import type { Movie, Session, Theatre } from '../types';
+
+// DB-backed short-TTL cache to cut Cineplex request volume (survives serverless cold starts).
+async function cacheGet<T>(k: string, ttlSec: number): Promise<T | null> {
+  try {
+    const { data } = await svc().from('cpx_cache').select('body,fetched_at').eq('k', k).maybeSingle();
+    if (data && Date.now() - new Date(data.fetched_at).getTime() < ttlSec * 1000) return data.body as T;
+  } catch {}
+  return null;
+}
+async function cacheSet(k: string, body: unknown): Promise<void> {
+  try { await svc().from('cpx_cache').upsert({ k, body, fetched_at: new Date().toISOString() }, { onConflict: 'k' }); } catch {}
+}
 
 // ---- Theatres (all, for multi-location select) ----
 interface RawTheatre {
@@ -59,7 +72,11 @@ function mdy(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   return `${m}/${d}/${y}`;
 }
+const SESSIONS_TTL_SEC = 150; // showtimes change slowly; cache to cut Cineplex load (seat maps stay live)
 export async function listSessions(theatreId: number, filmId: number, isoDate: string): Promise<Session[]> {
+  const ckey = `st:${theatreId}:${filmId}:${isoDate}`;
+  const cached = await cacheGet<Session[]>(ckey, SESSIONS_TTL_SEC);
+  if (cached) return cached;
   const q = `language=en&locationId=${theatreId}&date=${mdy(isoDate)}&filmId=${filmId}`;
   const r = await cpxGet<any[]>(`/cpx/theatrical/api/v1/showtimes?${q}`);
   const out: Session[] = [];
@@ -81,5 +98,6 @@ export async function listSessions(theatreId: number, filmId: number, isoDate: s
               auditorium: s.auditorium,
               buyUrl: s.seatMapUrl || s.ticketingRedesignUrl || s.deeplinkUrl || s.ticketingUrl || '',
             });
+  await cacheSet(ckey, out);
   return out;
 }
