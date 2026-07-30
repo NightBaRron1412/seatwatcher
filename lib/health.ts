@@ -50,8 +50,16 @@ export async function checkHealth(): Promise<Health> {
 }
 
 // Called by the daily watchdog cron. Alerts on unhealthy (deduped 6h) + optional daily heartbeat.
+// keep the shared free-tier DB tidy — bound unbounded table growth
+async function purgeOld() {
+  const db = svc();
+  try { await db.from('cpx_cache').delete().lt('fetched_at', new Date(Date.now() - 24 * 3600e3).toISOString()); } catch {}
+  try { await db.from('poll_log').delete().lt('ts', new Date(Date.now() - 7 * 24 * 3600e3).toISOString()); } catch {}
+}
+
 export async function healthWatchdog(heartbeat = true): Promise<Health> {
   const db = svc();
+  await purgeOld();
   const h = await checkHealth();
   const nowIso = new Date().toISOString();
 
