@@ -66,10 +66,18 @@ export default function Dashboard() {
   };
   const testAlert = async () => {
     toast('Sending test alert…', 'info');
-    const r = await fetch('/api/test-alert', { headers: { 'x-edit-key': key } });
+    let r: Response;
+    try { r = await fetch('/api/test-alert', { headers: { 'x-edit-key': key } }); }
+    catch { return toast('Test failed — network error', 'err'); }
+    if (r.status === 401) {
+      toast('Wrong edit key — re-unlock and try again', 'err');
+      localStorage.removeItem('sw_key'); setKey('');
+      return;
+    }
     const d = await r.json().catch(() => ({}));
-    if (r.ok) toast(`Test sent — email:${d.email ? '✓' : '✗'} telegram:${d.telegram ? '✓' : '✗'}`, d.email || d.telegram ? 'ok' : 'err');
-    else toast('Test failed', 'err');
+    if (!r.ok) return toast(`Test failed (${r.status})`, 'err');
+    if (d.email || d.telegram) toast(`Test sent — email ${d.email ? '✓' : '✗'} · telegram ${d.telegram ? '✓' : '✗'}`, 'ok');
+    else toast(`Nothing sent — check ALERT_EMAIL_TO / TELEGRAM_CHAT_ID`, 'err');
   };
 
   return (
