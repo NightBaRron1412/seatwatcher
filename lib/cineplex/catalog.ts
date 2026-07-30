@@ -24,7 +24,7 @@ export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
   if (geo.postalCode) p.set('postalCode', geo.postalCode);
   if (geo.city) p.set('city', geo.city);
   if (geo.region) { p.set('region', geo.region); p.set('regionCode', 'ON'); p.set('country', 'Canada'); }
-  const r = await cpxGet<Record<string, RawTheatre[]>>(`/cpx/theatrical/api/v1/theatres?${p.toString()}`);
+  const r = await cpxGet<Record<string, RawTheatre[]>>(`/cpx/theatrical/api/v1/theatres?${p.toString()}`) || {};
   const groups = [r.favouriteTheatres, r.nearbyTheatres, r.otherTheatres].filter(Boolean) as RawTheatre[][];
   const seen = new Set<number>();
   const out: Theatre[] = [];
@@ -43,7 +43,7 @@ export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
 // ---- Bookable movies (for the live movie list on the site) ----
 export async function listBookableMovies(): Promise<Movie[]> {
   const r = await cpxGet<any>('/cpx/theatrical/api/v1/movies/bookable?language=en');
-  const arr: any[] = Array.isArray(r) ? r : r.movies || r.data || [];
+  const arr: any[] = Array.isArray(r) ? r : r?.movies || r?.data || [];
   return arr.map((m) => ({ id: m.id, name: m.name, filmUrl: m.filmUrl, mediumPosterImageUrl: m.mediumPosterImageUrl }));
 }
 

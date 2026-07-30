@@ -25,7 +25,10 @@ export async function cpxGet<T>(path: string, tries = 3): Promise<T> {
       const res = await fetch(BASE + path, { headers: headers(), cache: 'no-store' });
       if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
       if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`);
-      return (await res.json()) as T;
+      const text = await res.text();
+      // Cineplex returns an empty 200 body for dates/theatres with no data — treat as "no results", not an error.
+      if (!text.trim()) return null as T;
+      return JSON.parse(text) as T;
     } catch (e) {
       err = e;
       await new Promise((r) => setTimeout(r, 400 * (i + 1)));
