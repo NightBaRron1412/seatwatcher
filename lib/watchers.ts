@@ -148,10 +148,10 @@ export async function pollWatcher(w: Watcher, quiet = false): Promise<{ interval
     const near = msUntil(s.startDateTimeUtc) < NEAR_MS;
     const prevHadMatch = prevSig !== '';
     const countChanged = !prev || prev.seats_remaining !== s.seatsRemaining;
-    // Only fetch the seat map when it can change our decision: not-yet-matched (find first match),
-    // near showtime, or reopen-mode watching a sold-out flip. Already-matched sessions aren't re-fetched
-    // every minute — that avoids hammering Cineplex and stops seat-shuffle churn.
-    const needFetch = (!prevHadMatch && (prev === undefined || countChanged)) || near || (w.notify_on_reopen && countChanged);
+    // Fetch the seat map on first sight, whenever seatsRemaining changed (so a matched badge updates
+    // when those seats get taken — no stale "available" display), or near showtime. seatsRemaining comes
+    // from the 150s-cached showtimes call, so this is bounded; the transition-based alert prevents floods.
+    const needFetch = prev === undefined || countChanged || near;
 
     let sig = prevSig;
     let matched: string[] = [];

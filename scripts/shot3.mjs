@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ headless: true, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const p = await b.newPage({ viewport: { width: 700, height: 700 }, deviceScaleFactor: 2 });
+await p.addInitScript((k) => localStorage.setItem('sw_key', k), '7347dac22cf6c4c6257a3a6457b673a2');
+await p.goto('https://seatwatcher.vercel.app/', { waitUntil: 'networkidle' });
+await p.waitForTimeout(2000);
+await p.getByText('New watcher').click({ timeout: 6000 });
+await p.waitForTimeout(3500);
+const movieCount = await p.locator('select.input option').count();
+const theatreCount = await p.locator('.opt-list .opt').count();
+console.log('movie options:', movieCount, '| theatre chips:', theatreCount);
+await b.close();
