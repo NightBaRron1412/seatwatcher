@@ -108,7 +108,8 @@ button { font-family: inherit; }
 
 /* ---------- expanded detail ---------- */
 .detail { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 16px; }
-.freshness { font-size: 12px; color: var(--ink-faint); margin-bottom: 12px; display: flex; align-items: center; gap: 7px; }
+.detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.freshness { font-size: 12px; color: var(--ink-faint); display: flex; align-items: center; gap: 7px; }
 .st-hint { font-size: 11px; color: var(--ink-faint); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .06em; }
 .st-list { display: flex; flex-direction: column; max-height: 260px; overflow: auto; margin: 0 -8px; padding: 0 4px; }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 8px; width: 100%;

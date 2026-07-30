@@ -179,18 +179,28 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
   const matches = status?.tracked.filter((t) => t.last_signature).length ?? null;
   const tName = (id: number) => w.theatre_names[w.theatre_ids.indexOf(id)] || `Theatre ${id}`;
 
+  const loadStatus = async () => {
+    setBusy(true);
+    const d = await fetch(`/api/watchers/${w.id}/status?live=1&t=${Date.now()}`, { headers: { 'x-edit-key': editKey } }).then((x) => x.json()).catch(() => null);
+    setStatus(d); setBusy(false);
+    if (d?.preview) {
+      const row = (d.tracked || []).find((t: TrackedRow) => t.showtime_id === d.preview.showtimeId) || null;
+      setSel(row); setSmap({ map: d.preview.map, matched: d.preview.match?.matchedSeats || [] });
+    } else { setSel(null); setSmap(null); }
+  };
+
   const expand = async () => {
     const next = !open; setOpen(next);
-    if (next && !status) {
-      setBusy(true);
-      const d = await fetch(`/api/watchers/${w.id}/status?live=1`, { headers: { 'x-edit-key': editKey } }).then((x) => x.json()).catch(() => null);
-      setStatus(d); setBusy(false);
-      if (d?.preview) {
-        const row = (d.tracked || []).find((t: TrackedRow) => t.showtime_id === d.preview.showtimeId) || null;
-        setSel(row); setSmap({ map: d.preview.map, matched: d.preview.match?.matchedSeats || [] });
-      }
-    }
+    if (next && !status) { await loadStatus(); return; }
   };
+
+  // keep an open Details panel fresh
+  useEffect(() => {
+    if (!open) return;
+    const id = setInterval(() => loadStatus(), 60000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const loadMap = async (t: TrackedRow) => {
     setSel(t); setSmBusy(true); setSmap(null);
@@ -243,14 +253,18 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
 
         {open && (
           <div className="detail">
-            {busy && <span className="spin" />}
-            {status?.meta && !busy && (
+            <div className="detail-head">
               <div className="freshness">
                 <Icon name="clock" className="" size={13} />
-                {status.meta.lastCheckedAt ? `Checked ${rel(status.meta.lastCheckedAt)} ago` : 'Not checked yet'}
-                {status.meta.nextPollAt && status.meta.status === 'active' ? ` · next ${relFuture(status.meta.nextPollAt)}` : ''}
+                {busy ? 'Refreshing…'
+                  : status?.meta?.lastCheckedAt ? `Checked ${rel(status.meta.lastCheckedAt)} ago` : 'Not checked yet'}
+                {!busy && status?.meta?.nextPollAt && status.meta.status === 'active' ? ` · next ${relFuture(status.meta.nextPollAt)}` : ''}
               </div>
-            )}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button className="btn sm ghost" onClick={loadStatus} disabled={busy}>{busy ? <span className="spin" /> : '↻ Refresh'}</button>
+                {unlocked && <button className="btn sm ghost" onClick={async () => { await onCheck(w.id); loadStatus(); }} title="Poll Cineplex now, then refresh">⟳ Check now</button>}
+              </div>
+            </div>
             {status && status.tracked.length === 0 && !busy && <p className="note">No upcoming showtimes tracked yet — populates on the next check.</p>}
             {status && status.tracked.length > 0 && (
               <>
