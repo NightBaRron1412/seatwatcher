@@ -44,6 +44,12 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
   const movie = movies.find((m) => m.id === filmId);
 
   useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
     if (!filmId) { setDates([]); return; }
     fetch(`/api/cineplex/dates?filmId=${filmId}`).then((r) => r.json()).then((d) => Array.isArray(d) && setDates(d)).catch(() => {});
   }, [filmId]);
@@ -249,16 +255,18 @@ function MiniPicker({ map, rows }: { map: SeatMap; rows: string[] }) {
   const sel = new Set(rows);
   return (
     <div className="seatmap" style={{ marginTop: 12 }}>
-      <div className="screen">SCREEN</div>
-      {map.map((r) => (
-        <div className="smrow" key={r.row}>
-          <span className="lbl">{r.row}</span>
-          {r.seats.map((s) => (
-            <span key={s.id} className={`seat ${sel.has(s.row) ? 'mt' : 'av'}`} title={`${s.row}${s.num}`} />
-          ))}
-        </div>
-      ))}
-      <div className="legend"><span><i style={{ background: '#34d399' }} />in your rows</span><span><i style={{ background: '#2f6f56' }} />other rows</span></div>
+      <div className="screen" /><div className="screen-label">SCREEN</div>
+      {map.map((r) => {
+        const out: React.ReactNode[] = [];
+        let prev: number | null = null;
+        for (const s of r.seats) {
+          if (prev != null && s.col - prev > 1) out.push(<span key={s.id + '-g'} className="seat gap" />);
+          out.push(<span key={s.id} className={`seat ${sel.has(s.row) ? 'mt' : 'av'}`} title={`${s.row}${s.num}`} />);
+          prev = s.col;
+        }
+        return <div className="smrow" key={r.row}><span className="lbl">{r.row}</span>{out}</div>;
+      })}
+      <div className="legend"><span><i style={{ background: '#58d69a' }} />in your rows</span><span><i style={{ background: '#3f7d5f' }} />other rows</span></div>
     </div>
   );
 }

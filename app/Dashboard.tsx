@@ -1,7 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import type { Movie, SeatMap, Theatre, Watcher } from '@/lib/types';
+import type { SeatMap, Movie, Theatre, Watcher } from '@/lib/types';
 import Wizard from './Wizard';
+import Icon, { Logo } from './Icon';
 import { toast } from './Toast';
 
 function StatusPill({ s }: { s: string }) {
@@ -73,31 +74,27 @@ export default function Dashboard() {
 
   return (
     <div className="wrap">
-      <div className="topbar">
+      <header className="topbar">
         <div className="brand">
-          <div className="logo">🎟️</div>
+          <span className="logo"><Logo /></span>
           <div><h1>SeatWatcher</h1><p>Cineplex seat alerts — email &amp; Telegram</p></div>
         </div>
         <div className="topbar-actions">
-          {unlocked && <button className="btn ghost sm" onClick={testAlert} title="Send a sample alert">✉️ Test</button>}
-          {unlocked && <button className="btn ghost sm" onClick={lock} title="Lock">🔒</button>}
+          {unlocked && <button className="btn ghost sm" onClick={testAlert} title="Send a sample alert"><Icon name="bell" />Test</button>}
+          {unlocked && <button className="btn ghost sm" onClick={lock} title="Lock"><Icon name="lock" /></button>}
           {unlocked
-            ? <button className="btn primary" onClick={openNew}>+ New watcher</button>
-            : <button className="btn" onClick={unlock}>🔓 Unlock</button>}
+            ? <button className="btn primary" onClick={openNew}><Icon name="plus" />New watcher</button>
+            : <button className="btn" onClick={unlock}><Icon name="lock" />Unlock</button>}
         </div>
-      </div>
+      </header>
 
       {health && !health.ok && (
-        <div className="banner bad">⚠️ <div><b>System check:</b> {health.problems.join(' · ')}</div></div>
+        <div className="banner bad"><Icon name="bell" /> <div><b>System check:</b> {health.problems.join(' · ')}</div></div>
       )}
 
       {loading ? <div className="grid">{[0, 1].map((i) => <div key={i} className="card skeleton-card" />)}</div>
         : watchers.length === 0
-          ? <div className="empty">
-              <div className="big">🍿</div>
-              <p>No watchers yet.</p>
-              <p style={{ marginTop: 8 }}>{unlocked ? 'Create one to start watching seats.' : 'Unlock with your edit key to create a watcher.'}</p>
-            </div>
+          ? <Hero unlocked={unlocked} onPrimary={unlocked ? openNew : unlock} />
           : <div className="grid">
               {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} editKey={key} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} />)}
             </div>}
@@ -107,6 +104,34 @@ export default function Dashboard() {
           onClose={() => setWizard(false)} onSaved={() => { setWizard(false); load(key); }} />
       )}
     </div>
+  );
+}
+
+function Hero({ unlocked, onPrimary }: { unlocked: boolean; onPrimary: () => void }) {
+  const feats = [
+    ['seat', 'Seat-precise', 'Pick exact rows and seat numbers — get pinged only when a seat you’d actually sit in opens.'],
+    ['calendar', 'Schedule-aware', 'Watching a week that isn’t posted yet? It waits and alerts you the moment it drops.'],
+    ['bolt', 'Instant alerts', 'Email + Telegram within a minute, with a one-tap link straight to Cineplex checkout.'],
+  ] as const;
+  return (
+    <section className="hero">
+      <div className="hero-mark"><Logo size={76} /></div>
+      <h2>Never miss the <span className="hl">seats you actually want</span>.</h2>
+      <p>SeatWatcher watches Cineplex showtimes across your theatres and pings you the instant a matching seat opens — so you stop refreshing the seat map.</p>
+      <div className="cta">
+        <button className="btn primary" onClick={onPrimary}>
+          <Icon name={unlocked ? 'plus' : 'lock'} />{unlocked ? 'Create your first watcher' : 'Unlock to start'}
+        </button>
+      </div>
+      <div className="hero-strip">
+        {Array.from({ length: 34 }, (_, i) => <span key={i} className={`seat ${[4, 5, 12, 13, 14, 25].includes(i) ? 'mt' : 'av'}`} />)}
+      </div>
+      <div className="feats">
+        {feats.map(([ic, t, d]) => (
+          <div className="feat" key={t}><Icon name={ic} /><h3>{t}</h3><p>{d}</p></div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -131,7 +156,7 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
   };
 
   return (
-    <div className={`card ${w.poster_url ? 'with-poster' : ''}`}>
+    <article className={`card ${w.poster_url ? 'with-poster' : ''}`}>
       {w.poster_url && <img className="poster" src={w.poster_url} alt="" />}
       <div style={{ minWidth: 0 }}>
         <div className="card-head">
@@ -142,12 +167,12 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
           <StatusPill s={w.status} />
         </div>
         <div className="meta">
-          <span>📅 <b>{dateLabel(w)}</b></span>
-          {(w.earliest_hour != null || w.latest_hour != null) && <span>🕐 <b>{timeLabel(w)}</b></span>}
-          {w.format_filter && <span>🎬 <b>{w.format_filter}</b></span>}
-          <span>🔁 <b>{Math.round(w.poll_interval_sec / 60) || 1}m</b></span>
-          {w.notify_on_reopen && <span>🔄 <b>reopen</b></span>}
-          <span>{w.channels?.email ? '✉️' : ''}{w.channels?.telegram ? ' 💬' : ''}</span>
+          <span><Icon name="calendar" /><b>{dateLabel(w)}</b></span>
+          {(w.earliest_hour != null || w.latest_hour != null) && <span><Icon name="clock" /><b>{timeLabel(w)}</b></span>}
+          {w.format_filter && <span><Icon name="film" /><b>{w.format_filter}</b></span>}
+          <span><Icon name="refresh" /><b>{Math.round(w.poll_interval_sec / 60) || 1}m</b></span>
+          {w.notify_on_reopen && <span><Icon name="reopen" />reopen</span>}
+          <span style={{ gap: 8 }}>{w.channels?.email && <Icon name="mail" />}{w.channels?.telegram && <Icon name="chat" />}</span>
         </div>
         <div className="rulechips">
           <span className="chip">rows <span className="mono">{rows}</span></span>
@@ -157,12 +182,12 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
         </div>
 
         <div className="card-actions">
-          <button className="btn sm" onClick={expand}>{open ? 'Hide' : 'Details'}{matches != null && matches > 0 ? ` · ${matches}✓` : ''}</button>
-          {unlocked && <button className="btn sm" onClick={() => onCheck(w.id)}>⟳ Check now</button>}
-          {unlocked && <button className="btn sm" onClick={() => onEdit(w)}>✎ Edit</button>}
+          <button className="btn sm" onClick={expand}><Icon name="eye" />{open ? 'Hide' : 'Details'}{matches ? ` · ${matches}` : ''}</button>
+          {unlocked && <button className="btn sm" onClick={() => onCheck(w.id)}><Icon name="refresh" />Check now</button>}
+          {unlocked && <button className="btn sm" onClick={() => onEdit(w)}>Edit</button>}
           {unlocked && (w.status === 'paused'
-            ? <button className="btn sm" onClick={() => onPatch(w.id, { status: 'active' }, 'Resumed')}>▶ Resume</button>
-            : <button className="btn sm" onClick={() => onPatch(w.id, { status: 'paused' }, 'Paused')}>⏸ Pause</button>)}
+            ? <button className="btn sm" onClick={() => onPatch(w.id, { status: 'active' }, 'Resumed')}>Resume</button>
+            : <button className="btn sm" onClick={() => onPatch(w.id, { status: 'paused' }, 'Paused')}>Pause</button>)}
           {unlocked && <button className="btn sm danger" onClick={() => onDelete(w.id)}>Delete</button>}
         </div>
 
@@ -171,48 +196,57 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
             {busy && <span className="spin" />}
             {status?.meta && !busy && (
               <div className="freshness">
-                {status.meta.lastCheckedAt ? `Last checked ${rel(status.meta.lastCheckedAt)} ago` : 'Not checked yet'}
+                <Icon name="clock" className="" size={13} />
+                {status.meta.lastCheckedAt ? `Checked ${rel(status.meta.lastCheckedAt)} ago` : 'Not checked yet'}
                 {status.meta.nextPollAt && status.meta.status === 'active' ? ` · next ${relFuture(status.meta.nextPollAt)}` : ''}
               </div>
             )}
-            {status && status.tracked.length === 0 && !busy && <p className="note">No upcoming showtimes tracked yet — will populate on the next check.</p>}
-            {status?.tracked.slice(0, 14).map((t) => (
-              <div className="st-row" key={t.showtime_id}>
-                <span className="st-when">{fmt(t.starts_at)}{t.format ? ` · ${t.format}` : ''}</span>
-                <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                  {t.last_signature ? <span className="st-seats">✓ {sig(t.last_signature)}</span> : <span className="st-remain">{t.seats_remaining ?? 0} left</span>}
-                  {t.buy_url && <a className="st-buy" href={t.buy_url} target="_blank" rel="noreferrer">Open ↗</a>}
-                </span>
+            {status && status.tracked.length === 0 && !busy && <p className="note">No upcoming showtimes tracked yet — populates on the next check.</p>}
+            {status && status.tracked.length > 0 && (
+              <div className="st-list">
+                {status.tracked.map((t) => (
+                  <div className="st-row" key={t.showtime_id}>
+                    <span className="st-when">{fmt(t.starts_at)}{t.format ? <small> · {t.format}</small> : null}</span>
+                    <span className="st-right">
+                      {t.last_signature
+                        ? <span className="badge-match"><Icon name="check" className="" size={12} />{sig(t.last_signature)}</span>
+                        : (t.seats_remaining === 0 ? <span className="st-soldout">sold out</span> : <span className="st-remain">{t.seats_remaining ?? 0} left</span>)}
+                      {t.buy_url && <a className="st-buy" href={t.buy_url} target="_blank" rel="noreferrer">Open ↗</a>}
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
             {status?.preview && <SeatMapView map={status.preview.map} matched={status.preview.match?.matchedSeats || []} />}
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 
-function SeatMapView({ map, matched }: { map: SeatMap; matched: string[] }) {
+export function SeatMapView({ map, matched }: { map: SeatMap; matched: string[] }) {
   const mset = new Set(matched);
   return (
     <div>
       <div className="seatmap">
-        <div className="screen">SCREEN</div>
-        {map.map((row) => (
-          <div className="smrow" key={row.row}>
-            <span className="lbl">{row.row}</span>
-            {row.seats.map((s) => {
-              const cls = mset.has(s.row + s.num) ? 'mt' : s.status === 'Available' ? 'av' : '';
-              return <span key={s.id} className={`seat ${cls}`} title={`${s.row}${s.num} — ${s.status}`} />;
-            })}
-          </div>
-        ))}
+        <div className="screen" /><div className="screen-label">SCREEN</div>
+        {map.map((row) => {
+          const out: React.ReactNode[] = [];
+          let prevCol: number | null = null;
+          for (const s of row.seats) {
+            if (prevCol != null && s.col - prevCol > 1) out.push(<span key={s.id + '-g'} className="seat gap" />);
+            const cls = mset.has(s.row + s.num) ? 'mt' : s.status === 'Available' ? 'av' : '';
+            out.push(<span key={s.id} className={`seat ${cls}`} title={`${s.row}${s.num} — ${s.status}`} />);
+            prevCol = s.col;
+          }
+          return <div className="smrow" key={row.row}><span className="lbl">{row.row}</span>{out}</div>;
+        })}
       </div>
       <div className="legend">
-        <span><i style={{ background: '#2f6f56' }} />available</span>
-        <span><i style={{ background: '#34d399' }} />matches your rule</span>
-        <span><i style={{ background: '#2b3040' }} />taken</span>
+        <span><i style={{ background: '#3f7d5f' }} />available</span>
+        <span><i style={{ background: '#58d69a' }} />matches your rule</span>
+        <span><i style={{ background: '#2a231d' }} />taken</span>
       </div>
     </div>
   );
