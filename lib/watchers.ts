@@ -102,12 +102,13 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
 
   // ---- gather candidate sessions across theatres × dates ----
   const candidates: Candidate[] = [];
+  let gatherError = false;
   for (const theatreId of w.theatre_ids) {
     const tName = w.theatre_names[w.theatre_ids.indexOf(theatreId)] || String(theatreId);
     for (const date of dates) {
       let sessions: Session[];
       try { sessions = await listSessions(theatreId, w.film_id, date); }
-      catch (e) { await log(w.id, 'showtimes_error', `${theatreId}/${date}: ${(e as Error).message}`); continue; }
+      catch (e) { gatherError = true; await log(w.id, 'showtimes_error', `${theatreId}/${date}: ${(e as Error).message}`); continue; }
       for (const s of sessions) {
         if (s.isInThePast || !s.isReservedSeating || !s.isEnabledOnline) continue;
         if (w.format_filter && !s.experienceTypes.some((x) => x.toLowerCase().includes(w.format_filter!.toLowerCase()))) continue;
@@ -168,6 +169,14 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
   }
 
   await purgePast(w.id);
+  // drop future rows that no longer match current filters (e.g. after tightening time/rows/format).
+  // Only when this cycle fully enumerated sessions (no API errors), so we never delete valid rows.
+  if (!gatherError) {
+    const validIds = candidates.map((c) => c.s.showtimeId);
+    let q = svc().from('showtimes_seen').delete().eq('watcher_id', w.id).gte('starts_at', new Date().toISOString());
+    if (validIds.length) q = q.not('showtime_id', 'in', `(${validIds.join(',')})`);
+    try { await q; } catch {}
+  }
   const interval = cadence(candidates.map((c) => c.s));
   await log(w.id, 'polled', `sessions=${candidates.length} fetches=${fetches} alerts=${alerts}${truncated ? ` deferred=${truncated}` : ''} interval=${interval}s`);
   return { interval, note: `sessions=${candidates.length} alerts=${alerts}` };

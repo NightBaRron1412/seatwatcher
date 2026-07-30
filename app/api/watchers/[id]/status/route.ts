@@ -21,7 +21,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const { data: seen } = await db.from('showtimes_seen').select('*')
     .eq('watcher_id', id).gte('starts_at', new Date().toISOString()).order('starts_at', { ascending: true });
-  const rows = seen || [];
+
+  // Re-apply the watcher's CURRENT rules so stale rows (seeded before a filter change) don't show.
+  const etHour = (iso: string) => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)));
+  const etDow = (iso: string) => ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as Record<string, number>)[new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Toronto', weekday: 'short' })];
+  const wd = watcher.weekdays && watcher.weekdays.length ? new Set(watcher.weekdays) : null;
+  const ff = watcher.format_filter?.toLowerCase();
+  const rows = (seen || []).filter((r) => {
+    if (ff && !(r.format || '').toLowerCase().includes(ff)) return false;
+    const h = etHour(r.starts_at);
+    if (watcher.earliest_hour != null && h < watcher.earliest_hour) return false;
+    if (watcher.latest_hour != null && h > watcher.latest_hour) return false;
+    if (wd && !wd.has(etDow(r.starts_at))) return false;
+    return true;
+  });
 
   const { data: lastLog } = await db.from('poll_log').select('ts').eq('watcher_id', id).eq('outcome', 'polled')
     .order('ts', { ascending: false }).limit(1).maybeSingle();
