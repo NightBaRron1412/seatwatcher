@@ -58,19 +58,23 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
     fetch(`/api/cineplex/dates?filmId=${filmId}`).then((r) => r.json()).then((d) => Array.isArray(d) && setDates(d)).catch(() => {});
   }, [filmId]);
 
-  // fetch a real layout once a movie + at least one theatre are chosen
+  // fetch a real layout for the chosen movie + theatre + format, so the seat map and the
+  // D-BOX option reflect the auditorium the watcher will actually monitor.
+  const fAllKey = formatsAll.join(','), fNoneKey = formatsNone.join(',');
   useEffect(() => {
-    setLayout(null);
-    if (!filmId || !theatreIds.length) return;
+    if (!filmId || !theatreIds.length) { setLayout(null); return; }
     setLayoutBusy(true);
-    fetch(`/api/cineplex/sample-layout?theatreId=${theatreIds[0]}&filmId=${filmId}`)
+    const q = new URLSearchParams({ theatreId: String(theatreIds[0]), filmId: String(filmId) });
+    if (fAllKey) q.set('formats', fAllKey);
+    if (fNoneKey) q.set('exclude', fNoneKey);
+    fetch(`/api/cineplex/sample-layout?${q}`)
       .then((r) => r.json()).then((d) => { if (d && (d.rows || d.formats)) setLayout(d); }).catch(() => {}).finally(() => setLayoutBusy(false));
-  }, [filmId, theatreIds]);
+  }, [filmId, theatreIds, fAllKey, fNoneKey]);
 
   const realRows = layout?.rows?.map((r) => r.row) || null;
   const rowChoices = realRows && realRows.length ? realRows : A2Z;
-  const hasDbox = !!(layout?.map?.some((r) => r.seats.some((s) => s.type === 'D-BOX'))
-    || layout?.formats?.some((f) => /d.?box/i.test(f)));
+  // D-BOX seat option only when the sampled auditorium (matching the chosen format) actually has D-BOX seats
+  const hasDbox = !!layout?.map?.some((r) => r.seats.some((s) => s.type === 'D-BOX'));
 
   const shownTheatres = useMemo(() => {
     const q = tSearch.toLowerCase();
