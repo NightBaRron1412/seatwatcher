@@ -69,7 +69,8 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
 
   const realRows = layout?.rows?.map((r) => r.row) || null;
   const rowChoices = realRows && realRows.length ? realRows : A2Z;
-  const hasDbox = !!layout?.map?.some((r) => r.seats.some((s) => s.type === 'D-BOX'));
+  const hasDbox = !!(layout?.map?.some((r) => r.seats.some((s) => s.type === 'D-BOX'))
+    || layout?.formats?.some((f) => /d.?box/i.test(f)));
 
   const shownTheatres = useMemo(() => {
     const q = tSearch.toLowerCase();
