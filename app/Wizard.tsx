@@ -37,8 +37,8 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
 
-  // real auditorium rows for the selected movie+theatre
-  const [layout, setLayout] = useState<{ map: SeatMap; rows: { row: string; min: number; max: number }[] } | null>(null);
+  // real auditorium rows + available formats for the selected movie+theatre
+  const [layout, setLayout] = useState<{ map: SeatMap; rows: { row: string; min: number; max: number }[]; formats?: string[] } | null>(null);
   const [layoutBusy, setLayoutBusy] = useState(false);
 
   const movie = movies.find((m) => m.id === filmId);
@@ -60,7 +60,7 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
     if (!filmId || !theatreIds.length) return;
     setLayoutBusy(true);
     fetch(`/api/cineplex/sample-layout?theatreId=${theatreIds[0]}&filmId=${filmId}`)
-      .then((r) => r.json()).then((d) => { if (d && d.rows) setLayout(d); }).catch(() => {}).finally(() => setLayoutBusy(false));
+      .then((r) => r.json()).then((d) => { if (d && (d.rows || d.formats)) setLayout(d); }).catch(() => {}).finally(() => setLayoutBusy(false));
   }, [filmId, theatreIds]);
 
   const realRows = layout?.rows?.map((r) => r.row) || null;
@@ -189,7 +189,16 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
 
         <div className="field">
           <label>Format / experience (optional)</label>
-          <input className="input" placeholder="e.g. IMAX, UltraAVX, VIP, D-BOX — blank = any" value={format} onChange={(ev) => setFormat(ev.target.value)} />
+          {layout?.formats && layout.formats.length ? (
+            <select className="input" value={format} onChange={(ev) => setFormat(ev.target.value)}>
+              <option value="">Any format</option>
+              {layout.formats.map((f) => <option key={f} value={f}>{f}</option>)}
+              {format && !layout.formats.includes(format) && <option value={format}>{format}</option>}
+            </select>
+          ) : (
+            <input className="input" placeholder="e.g. IMAX, 70mm, UltraAVX, VIP — blank = any" value={format} onChange={(ev) => setFormat(ev.target.value)} />
+          )}
+          <div className="note">{layout?.formats?.length ? 'Real formats available for this movie at the first selected theatre.' : 'Pick a movie + theatre to see available formats; blank = any showing.'}</div>
         </div>
 
         <div className="field">

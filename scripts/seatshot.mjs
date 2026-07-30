@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ headless: true, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const p = await b.newPage({ viewport: { width: 900, height: 1400 }, deviceScaleFactor: 2 });
+await p.addInitScript((k) => localStorage.setItem('sw_key', k), '7347dac22cf6c4c6257a3a6457b673a2');
+await p.goto('https://seatwatcher.vercel.app/', { waitUntil: 'networkidle' });
+await p.waitForTimeout(2500);
+await p.getByText('Details').first().click({ timeout: 6000 });
+await p.waitForTimeout(6000);
+const sm = p.locator('.seatmap').first();
+await sm.scrollIntoViewIfNeeded();
+await sm.screenshot({ path: '/tmp/seatmap.png' }).catch(async()=>{ await p.screenshot({path:'/tmp/seatmap.png', fullPage:true}); });
+console.log('shot');
+await b.close();

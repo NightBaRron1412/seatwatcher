@@ -159,7 +159,7 @@ function Hero({ unlocked, onPrimary }: { unlocked: boolean; onPrimary: () => voi
   );
 }
 
-interface TrackedRow { showtime_id: number; starts_at: string; format: string; last_signature: string; seats_remaining: number | null; buy_url?: string }
+interface TrackedRow { showtime_id: number; theatre_id: number; starts_at: string; format: string; last_signature: string; seats_remaining: number | null; buy_url?: string }
 interface Meta { lastCheckedAt: string | null; nextPollAt: string | null; pollIntervalSec: number; status: string }
 interface Preview { map: SeatMap; match?: { matchedSeats: string[] } }
 
@@ -170,13 +170,35 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<{ tracked: TrackedRow[]; preview: Preview | null; meta: Meta } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<TrackedRow | null>(null);
+  const [smap, setSmap] = useState<{ map: SeatMap; matched: string[] } | null>(null);
+  const [smBusy, setSmBusy] = useState(false);
   const r = w.rules;
   const rows = (r.rowLetters || []).join(', ') || 'any';
   const matches = status?.tracked.filter((t) => t.last_signature).length ?? null;
+  const tName = (id: number) => w.theatre_names[w.theatre_ids.indexOf(id)] || `Theatre ${id}`;
 
   const expand = async () => {
     const next = !open; setOpen(next);
-    if (next) { setBusy(true); const d = await fetch(`/api/watchers/${w.id}/status?live=1`, { headers: { 'x-edit-key': editKey } }).then((x) => x.json()).catch(() => null); setStatus(d); setBusy(false); }
+    if (next && !status) {
+      setBusy(true);
+      const d = await fetch(`/api/watchers/${w.id}/status?live=1`, { headers: { 'x-edit-key': editKey } }).then((x) => x.json()).catch(() => null);
+      setStatus(d); setBusy(false);
+      if (d?.preview) {
+        const row = (d.tracked || []).find((t: TrackedRow) => t.showtime_id === d.preview.showtimeId) || null;
+        setSel(row); setSmap({ map: d.preview.map, matched: d.preview.match?.matchedSeats || [] });
+      }
+    }
+  };
+
+  const loadMap = async (t: TrackedRow) => {
+    setSel(t); setSmBusy(true); setSmap(null);
+    const d = await fetch('/api/cineplex/seatmap', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ theatreId: (t as { theatre_id: number }).theatre_id, showtimeId: t.showtime_id, rule: r }),
+    }).then((x) => x.json()).catch(() => null);
+    if (d?.map) setSmap({ map: d.map, matched: d.match?.matchedSeats || [] });
+    setSmBusy(false);
   };
 
   return (
@@ -227,21 +249,30 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
             )}
             {status && status.tracked.length === 0 && !busy && <p className="note">No upcoming showtimes tracked yet — populates on the next check.</p>}
             {status && status.tracked.length > 0 && (
-              <div className="st-list">
-                {status.tracked.map((t) => (
-                  <div className="st-row" key={t.showtime_id}>
-                    <span className="st-when">{fmt(t.starts_at)}{t.format ? <small> · {t.format}</small> : null}</span>
-                    <span className="st-right">
-                      {t.last_signature
-                        ? <span className="badge-match"><Icon name="check" className="" size={12} />{sig(t.last_signature)}</span>
-                        : (t.seats_remaining === 0 ? <span className="st-soldout">sold out</span> : <span className="st-remain">{t.seats_remaining ?? 0} left</span>)}
-                      {t.buy_url && <a className="st-buy" href={t.buy_url} target="_blank" rel="noreferrer">Open ↗</a>}
-                    </span>
-                  </div>
-                ))}
+              <>
+                <div className="st-hint">Tap a showtime to see its seat map</div>
+                <div className="st-list">
+                  {status.tracked.map((t) => (
+                    <button className={`st-row ${sel?.showtime_id === t.showtime_id ? 'sel' : ''}`} key={t.showtime_id} onClick={() => loadMap(t)}>
+                      <span className="st-when">{fmt(t.starts_at)} <small>· {tName(t.theatre_id)}{t.format ? ` · ${t.format}` : ''}</small></span>
+                      <span className="st-right">
+                        {t.last_signature
+                          ? <span className="badge-match"><Icon name="check" className="" size={12} />{sig(t.last_signature)}</span>
+                          : (t.seats_remaining === 0 ? <span className="st-soldout">sold out</span> : <span className="st-remain">{t.seats_remaining ?? 0} left</span>)}
+                        {t.buy_url && <a className="st-buy" href={t.buy_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open ↗</a>}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {(smBusy || smap) && (
+              <div className="map-block">
+                {sel && <div className="map-caption"><Icon name="seat" className="" size={14} /> {fmt(sel.starts_at)} · {tName(sel.theatre_id)}{sel.format ? ` · ${sel.format}` : ''}</div>}
+                {smBusy ? <div style={{ padding: 20 }}><span className="spin" /></div>
+                  : smap && <SeatMapView map={smap.map} matched={smap.matched} />}
               </div>
             )}
-            {status?.preview && <SeatMapView map={status.preview.map} matched={status.preview.match?.matchedSeats || []} />}
           </div>
         )}
       </div>

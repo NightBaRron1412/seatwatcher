@@ -15,16 +15,23 @@ export async function GET(req: NextRequest) {
   if (!theatreId || !filmId) return NextResponse.json({ error: 'theatreId, filmId required' }, { status: 400 });
   try {
     const dates = await bookableDates(filmId);
+    const formats = new Set<string>();
+    let picked: { showtimeId: number; when: string; map: unknown; rows: unknown } | null = null;
     for (const date of dates.slice(0, 4)) {
       const sessions = await listSessions(theatreId, filmId, date);
-      const s = sessions.find((x) => !x.isInThePast && x.isReservedSeating && x.isEnabledOnline);
-      if (s) {
-        const map = await getSeatMap(theatreId, s.showtimeId);
-        const rows = map.map((r) => ({ row: r.row, min: r.seats[0]?.num, max: r.seats[r.seats.length - 1]?.num }));
-        return NextResponse.json({ showtimeId: s.showtimeId, when: s.startDateTime, map, rows });
+      for (const x of sessions) for (const f of x.experienceTypes) if (f && f !== 'Regular') formats.add(f);
+      if (!picked) {
+        const s = sessions.find((x) => !x.isInThePast && x.isReservedSeating && x.isEnabledOnline);
+        if (s) {
+          const map = await getSeatMap(theatreId, s.showtimeId);
+          const rows = map.map((r) => ({ row: r.row, min: r.seats[0]?.num, max: r.seats[r.seats.length - 1]?.num }));
+          picked = { showtimeId: s.showtimeId, when: s.startDateTime, map, rows };
+        }
       }
+      if (picked && formats.size) break;
     }
-    return NextResponse.json({ error: 'no bookable reserved-seating session found' }, { status: 404 });
+    if (!picked) return NextResponse.json({ error: 'no bookable reserved-seating session found', formats: [...formats] }, { status: 404 });
+    return NextResponse.json({ ...picked, formats: [...formats] });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

@@ -148,7 +148,10 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
     }
 
     await upsertSeen(w.id, s, theatreId, sig, s.buyUrl);
-    const prevSoldOut = !!prev && prev.seats_remaining === 0;
+    // First time we ever see this showtime: record a silent baseline, never alert.
+    // You only get pinged when availability CHANGES after you started watching — no flood on create/edit.
+    if (prev === undefined) continue;
+    const prevSoldOut = prev.seats_remaining === 0;
     const reopenOk = !w.notify_on_reopen || prevSoldOut; // reopen-mode: only after a sell-out
     if (sig && sig !== prevSig && reopenOk) {
       const seatsLabel = summarize(matched);
