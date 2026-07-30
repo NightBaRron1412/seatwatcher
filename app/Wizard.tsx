@@ -55,7 +55,7 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
 
   useEffect(() => {
     if (!filmId) { setDates([]); return; }
-    fetch(`/api/cineplex/dates?filmId=${filmId}`).then((r) => r.json()).then((d) => Array.isArray(d) && setDates(d)).catch(() => {});
+    fetch(`/api/cineplex/dates?filmId=${filmId}`, { headers: { 'x-edit-key': editKey } }).then((r) => r.json()).then((d) => Array.isArray(d) && setDates(d)).catch(() => {});
   }, [filmId]);
 
   // fetch a real layout for the chosen movie + theatre + format, so the seat map and the
@@ -67,7 +67,7 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
     const q = new URLSearchParams({ theatreId: String(theatreIds[0]), filmId: String(filmId) });
     if (fAllKey) q.set('formats', fAllKey);
     if (fNoneKey) q.set('exclude', fNoneKey);
-    fetch(`/api/cineplex/sample-layout?${q}`)
+    fetch(`/api/cineplex/sample-layout?${q}`, { headers: { 'x-edit-key': editKey } })
       .then((r) => r.json()).then((d) => { if (d && (d.rows || d.formats)) setLayout(d); }).catch(() => {}).finally(() => setLayoutBusy(false));
   }, [filmId, theatreIds, fAllKey, fNoneKey]);
 

@@ -55,8 +55,9 @@ export default function Dashboard() {
   useEffect(() => { fetch('/api/health').then((r) => r.json()).then(setHealth).catch(() => {}); }, []);
 
   const ensureCatalog = () => {
-    if (!movies.length) fetch('/api/cineplex/movies').then((r) => r.json()).then((d) => Array.isArray(d) && setMovies(d)).catch(() => {});
-    if (!theatres.length) fetch('/api/cineplex/theatres').then((r) => r.json()).then((d) => Array.isArray(d) && setTheatres(d)).catch(() => {});
+    const h = { headers: { 'x-edit-key': key } };
+    if (!movies.length) fetch('/api/cineplex/movies', h).then((r) => r.json()).then((d) => Array.isArray(d) && setMovies(d)).catch(() => {});
+    if (!theatres.length) fetch('/api/cineplex/theatres', h).then((r) => r.json()).then((d) => Array.isArray(d) && setTheatres(d)).catch(() => {});
   };
   const openNew = () => { setEditing(null); setWizard(true); ensureCatalog(); };
   const openEdit = (w: Watcher) => { setEditing(w); setWizard(true); ensureCatalog(); };
@@ -218,7 +219,7 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck,
   const loadMap = async (t: TrackedRow) => {
     setSel(t); setSmBusy(true); setSmap(null);
     const d = await fetch('/api/cineplex/seatmap', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-edit-key': editKey },
       body: JSON.stringify({ theatreId: (t as { theatre_id: number }).theatre_id, showtimeId: t.showtime_id, rule: r }),
     }).then((x) => x.json()).catch(() => null);
     if (d?.map) setSmap({ map: d.map, matched: d.match?.matchedSeats || [] });

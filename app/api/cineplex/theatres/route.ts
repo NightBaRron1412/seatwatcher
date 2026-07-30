@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authed } from '@/lib/auth';
 import { listTheatres } from '@/lib/cineplex/catalog';
 
 export const dynamic = 'force-dynamic';
@@ -6,6 +7,7 @@ export const revalidate = 0;
 
 // Optional ?lat=&lon=&postalCode=&city= to center the "nearby" group; defaults to Toronto/Fairview.
 export async function GET(req: NextRequest) {
+  if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const p = new URL(req.url).searchParams;
   const lat = p.get('lat'), lon = p.get('lon');
   const geo = (lat && lon) || p.get('postalCode') || p.get('city')

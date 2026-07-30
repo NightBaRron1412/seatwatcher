@@ -37,6 +37,9 @@ export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
   if (geo.postalCode) p.set('postalCode', geo.postalCode);
   if (geo.city) p.set('city', geo.city);
   if (geo.region) { p.set('region', geo.region); p.set('regionCode', 'ON'); p.set('country', 'Canada'); }
+  const ck = `theatres:${p.toString()}`;
+  const hit = await cacheGet<Theatre[]>(ck, 6 * 3600); // theatre list barely changes
+  if (hit) return hit;
   const r = await cpxGet<Record<string, RawTheatre[]>>(`/cpx/theatrical/api/v1/theatres?${p.toString()}`) || {};
   const groups = [r.favouriteTheatres, r.nearbyTheatres, r.otherTheatres].filter(Boolean) as RawTheatre[][];
   const seen = new Set<number>();
@@ -50,20 +53,31 @@ export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
         theatreUrl: t.theatreUrl, city: t.location?.city, address: t.location?.address,
       });
     }
+  if (out.length) await cacheSet(ck, out);
   return out; // relevance order preserved (nearby first)
 }
 
 // ---- Bookable movies (for the live movie list on the site) ----
 export async function listBookableMovies(): Promise<Movie[]> {
+  const cached = await cacheGet<Movie[]>('movies', 3600); // changes daily-ish
+  if (cached) return cached;
   const r = await cpxGet<any>('/cpx/theatrical/api/v1/movies/bookable?language=en');
   const arr: any[] = Array.isArray(r) ? r : r?.movies || r?.data || [];
-  return arr.map((m) => ({ id: m.id, name: m.name, filmUrl: m.filmUrl, mediumPosterImageUrl: m.mediumPosterImageUrl }));
+  const out = arr.map((m) => ({ id: m.id, name: m.name, filmUrl: m.filmUrl, mediumPosterImageUrl: m.mediumPosterImageUrl }));
+  if (out.length) await cacheSet('movies', out);
+  return out;
 }
 
 // ---- Bookable dates for a film (the "next-week published" signal) ----
 export async function bookableDates(filmId: number): Promise<string[]> {
+  // short TTL: this is the schedule-release signal, so we still want it fresh-ish
+  const ck = `dates:${filmId}`;
+  const cached = await cacheGet<string[]>(ck, 300);
+  if (cached) return cached;
   const r = await cpxGet<string[]>(`/cpx/theatrical/api/v1/dates/bookable?filmId=${filmId}`);
-  return (r || []).map((d) => d.slice(0, 10)); // 'YYYY-MM-DD'
+  const out = (r || []).map((d) => d.slice(0, 10)); // 'YYYY-MM-DD'
+  if (out.length) await cacheSet(ck, out);
+  return out;
 }
 
 // ---- Showtimes for movie+theatre+date ----

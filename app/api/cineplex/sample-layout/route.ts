@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authed } from '@/lib/auth';
 import { bookableDates, listSessions } from '@/lib/cineplex/catalog';
 import { getSeatMap } from '@/lib/cineplex/seats';
 
@@ -9,6 +10,7 @@ export const maxDuration = 30;
 // Returns a representative seat map for the sessions the watcher will actually watch
 // (filtered by the same format include/exclude), plus all formats available for the picker.
 export async function GET(req: NextRequest) {
+  if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const p = new URL(req.url).searchParams;
   const theatreId = Number(p.get('theatreId'));
   const filmId = Number(p.get('filmId'));

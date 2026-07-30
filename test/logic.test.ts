@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, parseSeatLabel } from '../lib/cineplex/seats';
-import { summarize, desiredDates, cadence, inTimeWindow, isExpired } from '../lib/watchers';
+import { summarize, desiredDates, cadence, inTimeWindow, isExpired, formatOk } from '../lib/watchers';
+import { inQuietHours } from '../lib/config';
 import type { Session, Watcher } from '../lib/types';
 
 test('parseSeatLabel handles single + double letters and zero-pad', () => {
@@ -36,9 +37,9 @@ test('summarize compresses contiguous ranges per row', () => {
 const baseWatcher = (over: Partial<Watcher>): Watcher => ({
   id: 'x', label: 'l', status: 'active', film_id: 1, movie_title: 'm', poster_url: null,
   theatre_ids: [1], theatre_names: ['t'], target_date: null, target_dates: null, date_range_start: null, date_range_end: null,
-  weekdays: null, earliest_hour: null, latest_hour: null, format_filter: null, notify_on_reopen: false,
+  weekdays: null, earliest_hour: null, latest_hour: null, format_filter: null, formats_all: null, formats_none: null, notify_on_reopen: false,
   rules: { rowLetters: ['A'], seatMin: 1, seatMax: 9, minContiguous: 1, excludeSideSeats: 0 },
-  channels: { email: true, telegram: true }, next_poll_at: '', poll_interval_sec: 900, created_at: '', ...over,
+  channels: { email: true, telegram: true }, next_poll_at: '', poll_interval_sec: 900, snooze_until: null, created_at: '', ...over,
 });
 // 2026-08-01 is a Saturday; 08-02 Sun; 08-03 Mon ... 08-08 Sat
 const published = ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07', '2026-08-08'];
@@ -80,6 +81,30 @@ test('isExpired: fixed date in the past is done; future/any-day is not', () => {
   assert.equal(isExpired(baseWatcher({ date_range_start: '2026-08-01', date_range_end: '2026-08-09' }), today), true);
   assert.equal(isExpired(baseWatcher({ date_range_end: '2026-08-15' }), today), false);
   assert.equal(isExpired(baseWatcher({}), today), false); // any day never expires
+});
+
+test('formatOk: must include all, exclude none (D-BOX + Dolby, no 3D)', () => {
+  const w = baseWatcher({ formats_all: ['D-BOX', 'Dolby', 'UltraAVX'], formats_none: ['3D'] });
+  assert.equal(formatOk(w, ['UltraAVX', 'D-BOX', 'Dolby Atmos']), true);   // exact target
+  assert.equal(formatOk(w, ['UltraAVX', '3D', 'D-BOX', 'Dolby Atmos']), false); // has 3D -> excluded
+  assert.equal(formatOk(w, ['UltraAVX', 'Dolby Atmos']), false);           // missing D-BOX
+  assert.equal(formatOk(w, ['Regular']), false);
+});
+
+test('formatOk: legacy single format_filter still works; empty = any', () => {
+  assert.equal(formatOk(baseWatcher({ format_filter: '70mm' }), ['IMAX', '70mm']), true);
+  assert.equal(formatOk(baseWatcher({ format_filter: '70mm' }), ['Regular']), false);
+  assert.equal(formatOk(baseWatcher({}), ['Regular']), true); // no filter = any
+});
+
+test('inQuietHours: normal and midnight-wrapping windows', () => {
+  assert.equal(inQuietHours({ start: 1, end: 8 }, 3), true);
+  assert.equal(inQuietHours({ start: 1, end: 8 }, 8), false);   // end exclusive
+  assert.equal(inQuietHours({ start: 1, end: 8 }, 12), false);
+  assert.equal(inQuietHours({ start: 23, end: 6 }, 2), true);   // wraps midnight
+  assert.equal(inQuietHours({ start: 23, end: 6 }, 23), true);
+  assert.equal(inQuietHours({ start: 23, end: 6 }, 9), false);
+  assert.equal(inQuietHours(null, 3), false);
 });
 
 test('inTimeWindow: earliest/latest hour on ET wall-clock', () => {

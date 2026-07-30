@@ -248,6 +248,18 @@ export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
   const db = svc();
   const nowIso = new Date().toISOString();
 
+  // overlap guard: if a previous run is still going (or started <90s ago), skip — prevents double alerts
+  const lockTs = await getConfig<string>('poll_lock', '');
+  if (lockTs && Date.now() - new Date(lockTs).getTime() < 90_000) return { polled: 0 };
+  await setConfig('poll_lock', nowIso);
+  try {
+    return await runDueInner(db, nowIso, limit);
+  } finally {
+    await setConfig('poll_lock', new Date(0).toISOString()); // release
+  }
+}
+
+async function runDueInner(db: ReturnType<typeof svc>, nowIso: string, limit: number): Promise<{ polled: number }> {
   // quiet hours: suppress delivery now; when quiet ends, send each watcher a "what's available" digest
   const quietCfg = await getConfig<QuietHours | null>('quiet', null);
   const quiet = inQuietHours(quietCfg, nowHourET());
