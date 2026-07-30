@@ -65,6 +65,28 @@ test('wheelchair + companion seats are never matched', () => {
   assert.deepEqual(r.bestBlock, { row: 'A', startSeat: 3, endSeat: 4, length: 2 });
 });
 
+test('seatType dbox matches only D-BOX seats (center of the row)', () => {
+  const seats = 'SSSDDDSSS'.split('').map((c, i) => ({
+    row: 'H', num: i + 1, col: i + 1, id: 'h' + i, status: 'Available' as const,
+    type: c === 'D' ? 'D-BOX' : 'Standard',
+  }));
+  const map: SeatMap = [{ row: 'H', seats }];
+  const r = matchSeats(map, { rowLetters: ['H'], seatMin: 1, seatMax: 99, minContiguous: 1, excludeSideSeats: 0, seatType: 'dbox' });
+  assert.equal(r.totalAvailable, 3);            // the 3 D-BOX seats
+  assert.deepEqual(r.bestBlock, { row: 'H', startSeat: 4, endSeat: 6, length: 3 });
+});
+
+test('centered keeps only the middle band of a row', () => {
+  const seats = '............'.split('').map((_, i) => ({
+    row: 'E', num: i + 1, col: i + 1, id: 'e' + i, status: 'Available' as const, type: 'Standard',
+  })); // 12 seats
+  const map: SeatMap = [{ row: 'E', seats }];
+  const r = matchSeats(map, { rowLetters: ['E'], seatMin: 1, seatMax: 99, minContiguous: 1, excludeSideSeats: 0, centered: true });
+  // central 25%..75% of 12 -> indices 3..9 -> seats 4..9
+  assert.equal(r.bestBlock?.startSeat, 4);
+  assert.equal(r.bestBlock?.endSeat, 9);
+});
+
 test('sold-out row -> no match', () => {
   const map = [row('G', 'XXXXXXXX')];
   const r = matchSeats(map, { rowLetters: ['G'], seatMin: 1, seatMax: 99, minContiguous: 1, excludeSideSeats: 0 });

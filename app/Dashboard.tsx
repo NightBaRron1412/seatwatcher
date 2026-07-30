@@ -216,7 +216,8 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
         <div className="meta">
           <span><Icon name="calendar" /><b>{dateLabel(w)}</b></span>
           {(w.earliest_hour != null || w.latest_hour != null) && <span><Icon name="clock" /><b>{timeLabel(w)}</b></span>}
-          {w.format_filter && <span><Icon name="film" /><b>{w.format_filter}</b></span>}
+          {(w.formats_all?.length || w.format_filter) && <span><Icon name="film" /><b>{w.formats_all?.length ? w.formats_all.join(' + ') : w.format_filter}</b></span>}
+          {w.formats_none?.length ? <span style={{ color: '#e4485c' }}>⊘ {w.formats_none.join(', ')}</span> : null}
           <span><Icon name="refresh" /><b>{Math.round(w.poll_interval_sec / 60) || 1}m</b></span>
           {w.notify_on_reopen && <span><Icon name="reopen" />reopen</span>}
           <span style={{ gap: 8 }}>{w.channels?.email && <Icon name="mail" />}{w.channels?.telegram && <Icon name="chat" />}</span>
@@ -226,6 +227,8 @@ function WatcherCard({ w, unlocked, editKey, onEdit, onPatch, onDelete, onCheck 
           <span className="chip">seats <span className="mono">{r.seatMin}–{r.seatMax}</span></span>
           <span className="chip"><span className="mono">≥{r.minContiguous}</span> together</span>
           {r.excludeSideSeats > 0 && <span className="chip">skip <span className="mono">{r.excludeSideSeats}</span> sides</span>}
+          {r.seatType === 'dbox' && <span className="chip">🛋 D-BOX</span>}
+          {r.centered && <span className="chip">🎯 centered</span>}
         </div>
 
         <div className="card-actions">

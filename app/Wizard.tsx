@@ -26,12 +26,15 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
   const [weekdays, setWeekdays] = useState<number[]>(e?.weekdays ?? []);
   const [earliest, setEarliest] = useState<number | ''>(e?.earliest_hour ?? '');
   const [latest, setLatest] = useState<number | ''>(e?.latest_hour ?? '');
-  const [format, setFormat] = useState(e?.format_filter ?? '');
+  const [formatsAll, setFormatsAll] = useState<string[]>(e?.formats_all ?? (e?.format_filter ? [e.format_filter] : []));
+  const [formatsNone, setFormatsNone] = useState<string[]>(e?.formats_none ?? []);
   const [rows, setRows] = useState<string[]>(e?.rules?.rowLetters ?? []);
   const [seatMin, setSeatMin] = useState(e?.rules?.seatMin ?? 1);
   const [seatMax, setSeatMax] = useState(e?.rules?.seatMax ?? 30);
   const [minC, setMinC] = useState(e?.rules?.minContiguous ?? 2);
   const [sideEx, setSideEx] = useState(e?.rules?.excludeSideSeats ?? 0);
+  const [seatType, setSeatType] = useState<'any' | 'standard' | 'dbox'>(e?.rules?.seatType ?? 'any');
+  const [centered, setCentered] = useState(!!e?.rules?.centered);
   const [email, setEmail] = useState(e?.channels?.email ?? true);
   const [telegram, setTelegram] = useState(e?.channels?.telegram ?? true);
   const [reopen, setReopen] = useState(e?.notify_on_reopen ?? false);
@@ -66,6 +69,7 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
 
   const realRows = layout?.rows?.map((r) => r.row) || null;
   const rowChoices = realRows && realRows.length ? realRows : A2Z;
+  const hasDbox = !!layout?.map?.some((r) => r.seats.some((s) => s.type === 'D-BOX'));
 
   const shownTheatres = useMemo(() => {
     const q = tSearch.toLowerCase();
@@ -94,9 +98,11 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
       weekdays: weekdays.length ? weekdays : null,
       earliest_hour: earliest === '' ? null : earliest,
       latest_hour: latest === '' ? null : latest,
-      format_filter: format.trim() || null,
+      format_filter: null,
+      formats_all: formatsAll.length ? formatsAll : null,
+      formats_none: formatsNone.length ? formatsNone : null,
       notify_on_reopen: reopen,
-      rules: { rowLetters: rows, seatMin, seatMax, minContiguous: minC, excludeSideSeats: sideEx },
+      rules: { rowLetters: rows, seatMin, seatMax, minContiguous: minC, excludeSideSeats: sideEx, seatType, centered },
       channels: { email, telegram },
     };
     const url = e ? `/api/watchers/${e.id}` : '/api/watchers';
@@ -189,17 +195,25 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
         </div>
 
         <div className="field">
-          <label>Format / experience (optional)</label>
-          {layout?.formats && layout.formats.length ? (
-            <select className="input" value={format} onChange={(ev) => setFormat(ev.target.value)}>
-              <option value="">Any format</option>
-              {layout.formats.map((f) => <option key={f} value={f}>{f}</option>)}
-              {format && !layout.formats.includes(format) && <option value={format}>{format}</option>}
-            </select>
-          ) : (
-            <input className="input" placeholder="e.g. IMAX, 70mm, UltraAVX, VIP — blank = any" value={format} onChange={(ev) => setFormat(ev.target.value)} />
-          )}
-          <div className="note">{layout?.formats?.length ? 'Real formats available for this movie at the first selected theatre.' : 'Pick a movie + theatre to see available formats; blank = any showing.'}</div>
+          <label>Formats — must include{formatsAll.length ? ` (${formatsAll.join(' + ')})` : ' (any)'}</label>
+          {layout?.formats?.length ? (
+            <div className="opt-list">
+              {layout.formats.map((f) => (
+                <div key={f} className={`opt ${formatsAll.includes(f) ? 'on' : ''}`} onClick={() => toggle(formatsAll, f, setFormatsAll)}>{f}</div>
+              ))}
+            </div>
+          ) : <div className="note">Pick a movie + theatre to see available formats.</div>}
+          {layout?.formats?.length ? (
+            <>
+              <label style={{ marginTop: 12 }}>Exclude{formatsNone.length ? ` (${formatsNone.join(', ')})` : ''}</label>
+              <div className="opt-list">
+                {layout.formats.map((f) => (
+                  <div key={f} className={`opt ${formatsNone.includes(f) ? 'on danger-opt' : ''}`} onClick={() => toggle(formatsNone, f, setFormatsNone)}>{f}</div>
+                ))}
+              </div>
+            </>
+          ) : null}
+          <div className="note">e.g. include <b>D-BOX + Dolby Atmos + UltraAVX</b>, exclude <b>3D</b>. Blank include = any showing.</div>
         </div>
 
         <div className="field">
@@ -233,6 +247,18 @@ export default function Wizard({ movies, theatres, editKey, editing, onClose, on
               <input className="input" type="number" min={0} value={sideEx} onChange={(ev) => setSideEx(Number(ev.target.value))} title="skip N seats each end" />
             </div>
           </div>
+        </div>
+
+        <div className="field">
+          <label>Seat type &amp; position</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            {(hasDbox ? ['any', 'standard', 'dbox'] : ['any', 'standard']).map((t) => (
+              <div key={t} className={`opt ${seatType === t ? 'on' : ''}`} onClick={() => setSeatType(t as 'any' | 'standard' | 'dbox')}>
+                {t === 'any' ? 'Any seat' : t === 'standard' ? 'Standard' : '🛋 D-BOX chair'}
+              </div>
+            ))}
+          </div>
+          <div className={`toggle ${centered ? 'on' : ''}`} onClick={() => setCentered(!centered)}>🎯 Centered — middle of the row only {centered ? '✓' : ''}</div>
         </div>
 
         <div className="field">

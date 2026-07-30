@@ -30,6 +30,8 @@ export async function POST(req: NextRequest) {
     earliest_hour: b.earliest_hour ?? null,
     latest_hour: b.latest_hour ?? null,
     format_filter: b.format_filter || null,
+    formats_all: b.formats_all?.length ? b.formats_all : null,
+    formats_none: b.formats_none?.length ? b.formats_none : null,
     notify_on_reopen: !!b.notify_on_reopen,
     rules: b.rules,
     channels: b.channels || { email: true, telegram: true },

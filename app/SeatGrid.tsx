@@ -22,8 +22,9 @@ export default function SeatGrid({ map, matched = [], rowHighlight }: {
             const s = byCol.get(c);
             if (!s) { cells.push(<span key={c} className="seat gap" />); continue; }
             const wc = s.type === 'Wheelchair' || s.type === 'Companion';
+            const db = s.type === 'D-BOX';
             const cls = wc ? 'wc' : hi ? (hi.has(s.row) ? 'mt' : 'av') : (mset.has(s.row + s.num) ? 'mt' : s.status === 'Available' ? 'av' : '');
-            cells.push(<span key={c} className={`seat ${cls}`} title={`${s.row}${s.num}${wc ? ' · accessible' : ` — ${s.status}`}`} />);
+            cells.push(<span key={c} className={`seat ${cls}${db ? ' db' : ''}`} title={`${s.row}${s.num}${wc ? ' · accessible' : db ? ` · D-BOX · ${s.status}` : ` — ${s.status}`}`} />);
           }
           return <div className="smrow" key={r.row}><span className="lbl">{r.row}</span>{cells}</div>;
         })}
@@ -33,6 +34,7 @@ export default function SeatGrid({ map, matched = [], rowHighlight }: {
           ? <><span><i style={{ background: '#58d69a' }} />in your rows</span><span><i style={{ background: '#3f7d5f' }} />other rows</span></>
           : <><span><i style={{ background: '#3f7d5f' }} />available</span><span><i style={{ background: '#58d69a' }} />matches</span><span><i style={{ background: '#2a231d' }} />taken</span></>}
         <span><i style={{ background: '#4a7ea8' }} />accessible</span>
+        {map.some((r) => r.seats.some((s) => s.type === 'D-BOX')) && <span><i style={{ background: 'transparent', boxShadow: 'inset 0 0 0 2px #f5b642' }} />D-BOX</span>}
       </div>
     </div>
   );

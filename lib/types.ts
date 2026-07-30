@@ -40,6 +40,8 @@ export interface SeatRule {
   seatMax: number;
   minContiguous: number;       // 1 = any single seat
   excludeSideSeats: number;    // trim N from each end of a row by position
+  seatType?: 'any' | 'standard' | 'dbox'; // which seat kind to match (default any); wheelchair/companion never match
+  centered?: boolean;          // only the central ~50% of each row
 }
 
 export interface MatchResult {
@@ -67,7 +69,9 @@ export interface Watcher {
   weekdays: number[] | null;        // 0=Sun..6=Sat; null/empty = all days
   earliest_hour: number | null;     // local ET hour 0-23; null = any
   latest_hour: number | null;
-  format_filter: string | null;    // substring match on experienceTypes, nullable
+  format_filter: string | null;    // legacy single-substring match (still honored)
+  formats_all: string[] | null;    // session must include ALL these experience tags
+  formats_none: string[] | null;   // session must include NONE of these (e.g. "3D")
   notify_on_reopen: boolean;        // only alert when a showtime goes sold-out -> available
   rules: SeatRule;
   channels: { email: boolean; telegram: boolean };

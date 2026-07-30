@@ -13,6 +13,7 @@ import type { Session, Watcher } from './types';
 const HOUR = 3600e3;
 const ANY_DAY_CAP = 7;            // "any bookable day" -> only seat-scan the next N days
 const SEAT_FETCH_BUDGET = 40;     // max seat-map fetches per watcher per cycle
+const ALERT_CAP = 6;              // >this many new matches in one cycle -> single digest instead of a flood
 const NEAR_MS = 2 * HOUR;         // "near showtime" => always re-check + fast cadence
 
 // day-of-week for a 'YYYY-MM-DD' string (0=Sun..6=Sat), tz-independent
@@ -43,6 +44,16 @@ function latestTarget(w: Watcher): string | null {
 export function isExpired(w: Watcher, today = todayET()): boolean {
   const lt = latestTarget(w);
   return lt != null && lt < today;
+}
+
+// session format gate: must include ALL of formats_all (or legacy format_filter) and NONE of formats_none
+export function formatOk(w: Watcher, experienceTypes: string[]): boolean {
+  const tags = experienceTypes.map((x) => x.toLowerCase());
+  const all = (w.formats_all && w.formats_all.length ? w.formats_all : (w.format_filter ? [w.format_filter] : []));
+  const none = w.formats_none || [];
+  if (all.length && !all.every((f) => tags.some((t) => t.includes(f.toLowerCase())))) return false;
+  if (none.length && tags.some((t) => none.some((f) => t.includes(f.toLowerCase())))) return false;
+  return true;
 }
 
 // local ET hour (0-23) from an ET wall-clock ISO string "YYYY-MM-DDTHH:mm:ss"
@@ -111,7 +122,7 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
       catch (e) { gatherError = true; await log(w.id, 'showtimes_error', `${theatreId}/${date}: ${(e as Error).message}`); continue; }
       for (const s of sessions) {
         if (s.isInThePast || !s.isReservedSeating || !s.isEnabledOnline) continue;
-        if (w.format_filter && !s.experienceTypes.some((x) => x.toLowerCase().includes(w.format_filter!.toLowerCase()))) continue;
+        if (!formatOk(w, s.experienceTypes)) continue;
         if (!inTimeWindow(w, s.startDateTime)) continue;
         candidates.push({ s, theatreId, tName });
       }
@@ -124,7 +135,8 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
   const { data: seenRows } = await db.from('showtimes_seen').select('showtime_id,last_signature,seats_remaining').eq('watcher_id', w.id);
   const seen = new Map<number, Seen>((seenRows || []).map((r: Seen) => [r.showtime_id, r]));
 
-  let fetches = 0, alerts = 0, truncated = 0;
+  let fetches = 0, truncated = 0;
+  const hits: { s: Session; tName: string; matched: string[] }[] = [];
   for (const { s, theatreId, tName } of candidates) {
     const prev = seen.get(s.showtimeId);
     const prevSig = prev?.last_signature ?? '';
@@ -149,23 +161,34 @@ export async function pollWatcher(w: Watcher): Promise<{ interval: number; note:
     }
 
     await upsertSeen(w.id, s, theatreId, sig, s.buyUrl);
-    // First time we ever see this showtime: record a silent baseline, never alert.
-    // You only get pinged when availability CHANGES after you started watching — no flood on create/edit.
-    if (prev === undefined) continue;
-    const prevSoldOut = prev.seats_remaining === 0;
+    const prevSoldOut = !!prev && prev.seats_remaining === 0;
     const reopenOk = !w.notify_on_reopen || prevSoldOut; // reopen-mode: only after a sell-out
-    if (sig && sig !== prevSig && reopenOk) {
-      const seatsLabel = summarize(matched);
-      const when = fmtWhen(s.startDateTime);
-      const fmt = s.experienceTypes.join(', ');
-      if (w.channels.telegram)
-        await tg(`🎟️ <b>${w.movie_title}</b>\n${tName} · ${when}\nSeats: <b>${seatsLabel}</b> (${fmt || 'Regular'})`, s.buyUrl);
-      if (w.channels.email)
-        await email(`🎟️ Seat found: ${w.movie_title} — ${seatsLabel}`,
-          seatAlertHtml({ movie: w.movie_title, theatre: tName, when, seats: seatsLabel, format: fmt, buyUrl: s.buyUrl }));
-      await db.from('showtimes_seen').update({ notified_at: new Date().toISOString() }).eq('watcher_id', w.id).eq('showtime_id', s.showtimeId);
-      alerts++;
+    // A "hit" = a new/changed match (includes first sight of an available match). Dispatched below with a cap.
+    if (sig && sig !== prevSig && reopenOk) hits.push({ s, tName, matched });
+  }
+
+  // Dispatch: individual alerts up to ALERT_CAP; beyond that, one digest — tight rules ping normally, loose rules can't flood.
+  let alerts = 0;
+  if (hits.length) {
+    if (hits.length <= ALERT_CAP) {
+      for (const h of hits) {
+        const seatsLabel = summarize(h.matched);
+        const when = fmtWhen(h.s.startDateTime);
+        const fmt = h.s.experienceTypes.join(', ');
+        if (w.channels.telegram)
+          await tg(`🎟️ <b>${w.movie_title}</b>\n${h.tName} · ${when}\nSeats: <b>${seatsLabel}</b> (${fmt || 'Regular'})`, h.s.buyUrl);
+        if (w.channels.email)
+          await email(`🎟️ Seat found: ${w.movie_title} — ${seatsLabel}`,
+            seatAlertHtml({ movie: w.movie_title, theatre: h.tName, when, seats: seatsLabel, format: fmt, buyUrl: h.s.buyUrl }));
+      }
+    } else {
+      const appUrl = process.env.APP_BASE_URL || 'https://seatwatcher.vercel.app';
+      if (w.channels.telegram) await tg(`🎟️ <b>${w.movie_title}</b>\n${hits.length} showtimes now match your seats — open SeatWatcher to see them.`, appUrl);
+      if (w.channels.email) await email(`🎟️ ${w.movie_title}: ${hits.length} matching showtimes`, `<p><b>${w.movie_title}</b> — ${hits.length} showtimes now match your seat rules.</p><p><a href="${appUrl}">Open SeatWatcher</a></p>`);
     }
+    const ids = hits.map((h) => h.s.showtimeId);
+    await db.from('showtimes_seen').update({ notified_at: new Date().toISOString() }).eq('watcher_id', w.id).in('showtime_id', ids);
+    alerts = hits.length;
   }
 
   await purgePast(w.id);

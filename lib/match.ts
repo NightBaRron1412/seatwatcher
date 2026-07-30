@@ -7,6 +7,8 @@ export function matchSeats(map: SeatMap, rule: SeatRule): MatchResult {
   const max = rule.seatMax ?? 999;
   const need = Math.max(1, rule.minContiguous ?? 1);
   const trim = Math.max(0, rule.excludeSideSeats ?? 0);
+  const seatType = rule.seatType ?? 'any';
+  const centered = !!rule.centered;
 
   let best: MatchResult['bestBlock'] = null;
   const matched: string[] = [];
@@ -14,7 +16,12 @@ export function matchSeats(map: SeatMap, rule: SeatRule): MatchResult {
 
   for (const r of map) {
     if (!want.has(r.row)) continue;
-    const zone = trim > 0 ? r.seats.slice(trim, r.seats.length - trim) : r.seats;
+    const n = r.seats.length;
+    // central band (by position within the row) when "centered" is on
+    let lo = 0, hi = n;
+    if (centered) { lo = Math.floor(n * 0.25); hi = Math.ceil(n * 0.75); }
+    lo = Math.max(lo, trim); hi = Math.min(hi, n - trim);
+    const zone = r.seats.slice(lo, Math.max(lo, hi));
     let run: typeof zone = [];
     const flush = () => {
       if (run.length >= need) {
@@ -25,8 +32,9 @@ export function matchSeats(map: SeatMap, rule: SeatRule): MatchResult {
       run = [];
     };
     for (const s of zone) {
-      // never match accessible seats (wheelchair spaces + their companion seats)
-      if (s.type === 'Wheelchair' || s.type === 'Companion') { flush(); continue; }
+      if (s.type === 'Wheelchair' || s.type === 'Companion') { flush(); continue; } // never accessible seats
+      if (seatType === 'dbox' && s.type !== 'D-BOX') { flush(); continue; }
+      if (seatType === 'standard' && s.type !== 'Standard') { flush(); continue; }
       const ok = s.status === 'Available' && s.num >= min && s.num <= max;
       if (ok) { total++; run.push(s); } else flush();
     }

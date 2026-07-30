@@ -17,12 +17,16 @@ export function parseSeatLabel(label: string): { row: string; num: number } | nu
 export function normalize(layout: RawLayout, avail: RawAvail): SeatMap {
   const status = avail.seatAvailabilities || {};
   const rows: Record<string, SeatMap[number]['seats']> = {};
-  for (const area of [layout.standardSeats, layout.dboxSeats, layout.balconySeats]) {
+  const areas: [RawArea | undefined, string][] = [[layout.standardSeats, 'std'], [layout.dboxSeats, 'dbox'], [layout.balconySeats, 'std']];
+  for (const [area, kind] of areas) {
     for (const r of area?.rows || []) {
       for (const s of r.seats || []) {
         const p = parseSeatLabel(s.label);
         if (!p) continue;
-        (rows[p.row] ||= []).push({ row: p.row, num: p.num, col: s.column, id: s.id, status: status[s.id] || 'Unknown', type: s.type || 'Standard' });
+        const base = s.type || 'Standard';
+        // D-BOX motion seats live in the dboxSeats area but their type reads "Standard"; tag them here
+        const type = kind === 'dbox' && base === 'Standard' ? 'D-BOX' : base;
+        (rows[p.row] ||= []).push({ row: p.row, num: p.num, col: s.column, id: s.id, status: status[s.id] || 'Unknown', type });
       }
     }
   }
