@@ -26,8 +26,19 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [health, setHealth] = useState<{ ok: boolean; problems: string[] } | null>(null);
 
-  useEffect(() => { setKey(localStorage.getItem('sw_key') || ''); }, []);
-  const unlocked = !!key;
+  // validate a stored key on load; clear it if the server rejects it
+  useEffect(() => {
+    const stored = localStorage.getItem('sw_key') || '';
+    if (!stored) { setLoading(false); return; }
+    fetch('/api/auth', { headers: { 'x-edit-key': stored } })
+      .then((r) => { if (r.ok) setKey(stored); else { localStorage.removeItem('sw_key'); setLoading(false); } })
+      .catch(() => setLoading(false));
+  }, []);
+  const unlocked = !!key; // key is only ever set after server validation
+
+  const verifyKey = async (k: string) => {
+    try { return (await fetch('/api/auth', { headers: { 'x-edit-key': k } })).ok; } catch { return false; }
+  };
 
   const load = useCallback(async (k: string) => {
     if (!k) { setWatchers([]); setLoading(false); return; }
@@ -46,7 +57,12 @@ export default function Dashboard() {
   const openNew = () => { setEditing(null); setWizard(true); ensureCatalog(); };
   const openEdit = (w: Watcher) => { setEditing(w); setWizard(true); ensureCatalog(); };
 
-  const unlock = () => { const k = prompt('Enter edit key'); if (k) { localStorage.setItem('sw_key', k); setKey(k); toast('Unlocked', 'ok'); } };
+  const unlock = async () => {
+    const k = prompt('Enter edit key');
+    if (!k) return;
+    if (await verifyKey(k)) { localStorage.setItem('sw_key', k); setKey(k); toast('Unlocked', 'ok'); }
+    else toast('Wrong edit key', 'err');
+  };
   const lock = () => { localStorage.removeItem('sw_key'); setKey(''); toast('Locked', 'info'); };
 
   const patch = async (id: string, body: object, ok: string) => {
