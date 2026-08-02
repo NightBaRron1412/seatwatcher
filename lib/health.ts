@@ -13,7 +13,9 @@ export interface Health {
   problems: string[];
 }
 
-const STALE_SEC = 15 * 60; // poller should run well within 15 min
+// Far-off watchers poll on a 15-min cadence, so a "stale" flag must sit comfortably above that
+// or normal gaps false-alarm. 35 min still catches a genuinely dead cron/pg_net within one heartbeat.
+const STALE_SEC = 35 * 60;
 
 export async function checkHealth(): Promise<Health> {
   const db = svc();
