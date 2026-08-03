@@ -1,5 +1,6 @@
 // Health: is the poller running + can we still reach Cineplex? Alerts once when unhealthy.
 import { listBookableMovies } from './cineplex/catalog';
+import { getConfig } from './config';
 import { email } from './notify/email';
 import { tg } from './notify/telegram';
 import { svc } from './supabase';
@@ -21,9 +22,14 @@ export async function checkHealth(): Promise<Health> {
   const db = svc();
   const problems: string[] = [];
 
-  // last successful poll age
-  const { data: lastPoll } = await db.from('poll_log').select('ts').eq('outcome', 'polled').order('ts', { ascending: false }).limit(1).maybeSingle();
-  const lastPollAgoSec = lastPoll?.ts ? Math.round((Date.now() - new Date(lastPoll.ts).getTime()) / 1000) : null;
+  // poller heartbeat: did runDueWatchers execute recently? (true even if all watchers are paused /
+  // waiting-for-schedule, which is healthy). Falls back to the last seat-watch poll if never set.
+  const lastRun = await getConfig<string | null>('last_poll_run', null);
+  let lastPollAgoSec: number | null = lastRun ? Math.round((Date.now() - new Date(lastRun).getTime()) / 1000) : null;
+  if (lastPollAgoSec === null) {
+    const { data: lastPoll } = await db.from('poll_log').select('ts').eq('outcome', 'polled').order('ts', { ascending: false }).limit(1).maybeSingle();
+    lastPollAgoSec = lastPoll?.ts ? Math.round((Date.now() - new Date(lastPoll.ts).getTime()) / 1000) : null;
+  }
 
   // active watchers
   const { count: activeWatchers } = await db.from('watchers').select('id', { count: 'exact', head: true }).in('status', ['active', 'waiting_schedule']);

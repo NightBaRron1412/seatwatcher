@@ -247,6 +247,9 @@ async function purgePast(watcher_id: string) {
 export async function runDueWatchers(limit = 25): Promise<{ polled: number }> {
   const db = svc();
   const nowIso = new Date().toISOString();
+  // heartbeat: proves the poller ran, independent of whether any watcher is actively seat-watching
+  // (a paused or waiting-for-schedule watcher is healthy but logs no 'polled' entry).
+  await setConfig('last_poll_run', nowIso);
 
   // overlap guard: if a previous run is still going (or started <90s ago), skip — prevents double alerts
   const lockTs = await getConfig<string>('poll_lock', '');
