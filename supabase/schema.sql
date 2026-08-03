@@ -45,6 +45,23 @@ create table if not exists poll_log (
 );
 create index if not exists poll_log_ts on poll_log (ts desc);
 
+-- global runtime settings such as quiet hours and the last working Cineplex key
+create table if not exists app_config (
+  key text primary key,
+  value jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- DB-backed catalog cache that survives serverless cold starts
+create table if not exists cpx_cache (
+  k text primary key,
+  body jsonb not null,
+  fetched_at timestamptz not null default now()
+);
+create index if not exists cpx_cache_fetched_at on cpx_cache (fetched_at);
+
 alter table watchers enable row level security;         -- no policies => service role only
 alter table showtimes_seen enable row level security;
 alter table poll_log enable row level security;
+alter table app_config enable row level security;
+alter table cpx_cache enable row level security;

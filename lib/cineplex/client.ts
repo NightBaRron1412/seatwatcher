@@ -2,6 +2,7 @@
 import { getKey, refreshKey } from './key';
 
 const BASE = 'https://apis.cineplex.com/prod';
+const REQUEST_TIMEOUT_MS = 12_000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
@@ -21,7 +22,11 @@ export async function cpxGet<T>(path: string, tries = 3): Promise<T> {
     await throttle();
     try {
       const key = await getKey();
-      const res = await fetch(BASE + path, { headers: { 'Ocp-Apim-Subscription-Key': key, Accept: 'application/json', 'User-Agent': UA }, cache: 'no-store' });
+      const res = await fetch(BASE + path, {
+        headers: { 'Ocp-Apim-Subscription-Key': key, Accept: 'application/json', 'User-Agent': UA },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       // key rotated/revoked -> re-scrape a working key once, then retry
       if ((res.status === 401 || res.status === 403) && !refreshed) {
         refreshed = true;

@@ -14,7 +14,8 @@ stored payment, no auto-purchase.
   - *Phase B — active*: polls showtimes + seat maps, runs the rule engine, alerts on the
     false→true transition (a matching seat appeared).
 - **Adaptive cadence**: ~15 min for far-off showtimes, ~1 min within 2 h of showtime or when
-  near sold-out. Driven by Vercel Cron hitting `/api/poll` every minute.
+  near sold-out. The production external scheduler hits `/api/poll` every minute. Vercel Cron
+  runs the daily watchdog declared in `vercel.json`; keep the external poll schedule enabled.
 - **Cost-aware**: pre-filters on the free `seatsRemaining`, orders soonest-first, and caps
   seat-map fetches per cycle (`SEAT_FETCH_BUDGET`) so we never hammer Cineplex.
 - **Health monitoring** (`/api/health`): flags a stale poller or an unreachable Cineplex API,
@@ -38,7 +39,7 @@ Next.js 15 (App Router) · Supabase (Postgres) · Vercel (host + cron) · Resend
 ## Local dev
 ```
 npm i
-npm test                 # 13 unit tests (match engine, normalize, dates, cadence)
+npm test                 # unit tests (match engine, auth, normalize, dates, cadence)
 npm run verify           # live end-to-end proof against Cineplex (no secrets)
 npm run dev              # http://localhost:3200
 ```
@@ -46,11 +47,13 @@ npm run dev              # http://localhost:3200
 ## Deploy (runbook)
 1. Supabase: create project, run `supabase/schema.sql` in the SQL editor.
 2. Fill `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_CHAT_ID`).
-3. `vercel --prod --token $VERCEL_TOKEN --scope <team> --yes` and set the same env vars in Vercel.
-4. Set the Telegram webhook:
+3. Configure an external one-minute HTTPS schedule for `GET /api/poll` with
+   `Authorization: Bearer <CRON_SECRET>`. Do not add a second poller while one is active.
+4. `vercel --prod --scope <team> --yes` and set the same env vars in Vercel.
+5. Set the Telegram webhook:
    `curl "https://api.telegram.org/bot$TOKEN/setWebhook?url=$APP_BASE_URL/api/telegram&secret_token=$TELEGRAM_WEBHOOK_SECRET"`
-5. `GET /api/test-alert?key=$CRON_SECRET` → confirm you receive the email + Telegram.
-6. Create a watcher in the UI (unlock with `EDIT_KEY`).
+6. `GET /api/test-alert?key=$CRON_SECRET` → confirm you receive the email + Telegram.
+7. Create a watcher in the UI (unlock with `EDIT_KEY`).
 
 ## API
 | Route | Purpose |

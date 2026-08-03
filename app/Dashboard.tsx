@@ -122,6 +122,7 @@ export default function Dashboard() {
         </div>
       </header>
 
+      <main>
       {health && !health.ok && (
         <div className="banner bad"><Icon name="bell" /> <div><b>System check:</b> {health.problems.join(' · ')}</div></div>
       )}
@@ -132,6 +133,8 @@ export default function Dashboard() {
           : <div className="grid">
               {watchers.map((w) => <WatcherCard key={w.id} w={w} unlocked={unlocked} editKey={key} onEdit={openEdit} onPatch={patch} onDelete={del} onCheck={checkNow} onSnooze={snooze} onUnsnooze={unsnooze} />)}
             </div>}
+
+      </main>
 
       {wizard && (
         <Wizard movies={movies} theatres={theatres} editKey={key} editing={editing}
