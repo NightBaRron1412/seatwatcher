@@ -103,6 +103,7 @@ export async function pollWatcher(w: Watcher, quiet = false): Promise<{ interval
   if (dates.length === 0) {
     if (w.status !== 'waiting_schedule')
       await db.from('watchers').update({ status: 'waiting_schedule' }).eq('id', w.id);
+    await log(w.id, 'polled', 'waiting_schedule'); // record the check so Details freshness is accurate
     return { interval: 900, note: 'waiting_schedule' };
   }
   if (w.status === 'waiting_schedule') {
