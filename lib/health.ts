@@ -9,6 +9,7 @@ import { svc } from './supabase';
 export type Monitoring = 'ok' | 'stale' | 'never';
 export interface Health {
   ok: boolean;
+  database: boolean;               // can the app read its own tables?
   monitoring: Monitoring;          // is the scheduled poller running?
   lastPollAgoSec: number | null;
   activeWatchers: number;
@@ -35,7 +36,10 @@ export async function checkHealth(): Promise<Health> {
   const lastPollAgoSec = lastRun ? Math.round((Date.now() - new Date(lastRun).getTime()) / 1000) : null;
   const monitoring = monitoringState(lastPollAgoSec);
 
-  const { count: activeWatchers } = await db.from('watchers').select('id', { count: 'exact', head: true }).in('status', ['active', 'waiting_schedule']);
+  const { count: activeWatchers, error: dbError } = await db.from('watchers').select('id', { count: 'exact', head: true }).in('status', ['active', 'waiting_schedule']);
+  // every read below silently degrades on a DB error, so check reachability explicitly
+  const database = !dbError;
+  if (dbError) problems.push(`The database is rejecting SeatWatcher (${(dbError as { code?: string }).code || 'error'}: ${dbError.message || 'no detail'}) — check SUPABASE_SERVICE_ROLE_KEY`);
   const since30m = new Date(Date.now() - 30 * 60e3).toISOString();
   const since24h = new Date(Date.now() - 24 * 3600e3).toISOString();
   const { count: recentErrors } = await db.from('poll_log').select('id', { count: 'exact', head: true }).like('outcome', '%error%').neq('outcome', 'notify_error').gte('ts', since30m);
@@ -54,8 +58,8 @@ export async function checkHealth(): Promise<Health> {
   // Monitoring problems only make the system unhealthy when there's something to watch.
   const monitoringBad = monitoring !== 'ok' && active > 0;
   return {
-    ok: cineplexReachable && !monitoringBad && !(notifyFailures ?? 0) && (recentErrors ?? 0) < 5,
-    monitoring, lastPollAgoSec, activeWatchers: active, cineplexReachable,
+    ok: database && cineplexReachable && !monitoringBad && !(notifyFailures ?? 0) && (recentErrors ?? 0) < 5,
+    database, monitoring, lastPollAgoSec, activeWatchers: active, cineplexReachable,
     notifyFailures: notifyFailures ?? 0, recentErrors: recentErrors ?? 0, problems,
   };
 }

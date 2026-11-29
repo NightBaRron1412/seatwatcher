@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authed } from '@/lib/auth';
 import { sigPick, sigSeats, sigTier } from '@/lib/match';
 import { svc } from '@/lib/supabase';
+import { cineplexUrl } from '@/lib/cineplex/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json((data || []).map((r) => ({
     watcherId: r.watcher_id, showtimeId: r.showtime_id, theatreId: r.theatre_id, startsAt: r.starts_at,
     format: r.format, seats: sigSeats(r.last_signature), pick: sigPick(r.last_signature), tier: sigTier(r.last_signature),
-    seatsRemaining: r.seats_remaining, buyUrl: r.buy_url, checkedAt: r.updated_at, notifiedAt: r.notified_at,
+    seatsRemaining: r.seats_remaining, buyUrl: cineplexUrl(r.buy_url), checkedAt: r.updated_at, notifiedAt: r.notified_at,
   })));
 }

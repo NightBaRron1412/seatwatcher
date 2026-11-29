@@ -10,9 +10,7 @@ function same(a: string | null | undefined, b: string | undefined): boolean {
 export function authed(req: NextRequest): boolean {
   return same(req.headers.get('x-edit-key'), process.env.EDIT_KEY);
 }
+// header only: a secret in the query string lands in access logs and browser history
 export function cronOk(req: NextRequest): boolean {
-  const key = process.env.CRON_SECRET;
-  const q = new URL(req.url).searchParams.get('key');
-  const bearer = req.headers.get('authorization')?.replace('Bearer ', '');
-  return same(q, key) || same(bearer, key);
+  return same(req.headers.get('authorization')?.replace(/^Bearer /, ''), process.env.CRON_SECRET);
 }

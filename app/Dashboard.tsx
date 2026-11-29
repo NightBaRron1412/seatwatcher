@@ -10,7 +10,7 @@ import { toast } from './Toast';
 import { ago, api, fmtShow, fmtTime, until } from './ui';
 
 export interface HealthView {
-  ok: boolean; monitoring: 'ok' | 'stale' | 'never'; lastPollAgoSec: number | null; activeWatchers: number;
+  ok: boolean; database?: boolean; monitoring: 'ok' | 'stale' | 'never'; lastPollAgoSec: number | null; activeWatchers: number;
   cineplexReachable: boolean; notifyFailures: number; recentErrors: number; problems: string[];
 }
 interface Match {
@@ -75,7 +75,7 @@ export default function Dashboard() {
   if (key === null) return <div className="shell"><div className="skeleton" style={{ height: 64, marginTop: 16 }} /></div>;
   if (!key) return <Landing onUnlock={(k) => { localStorage.setItem('sw_key', k); setKey(k); }} />;
 
-  const monitoringOk = !health || (health.monitoring === 'ok' && health.cineplexReachable);
+  const monitoringOk = !health || (health.database !== false && health.monitoring === 'ok' && health.cineplexReachable);
   const active = (watchers || []).filter((w) => w.status !== 'done');
   const ended = (watchers || []).filter((w) => w.status === 'done');
 
@@ -137,7 +137,9 @@ export default function Dashboard() {
 }
 
 function MonitoringNotice({ h }: { h: HealthView }) {
-  const msg = !h.cineplexReachable
+  const msg = h.database === false
+    ? 'SeatWatcher can’t reach its database, so nothing is being checked and saved watches can’t load. The server credentials need updating.'
+    : !h.cineplexReachable
     ? 'Cineplex isn’t responding, so seat checks are paused. They resume on their own when it’s back.'
     : h.monitoring === 'never'
       ? 'Your watches haven’t been checked yet: the scheduled checker has never run. Matches can’t be found until it does.'

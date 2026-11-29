@@ -54,7 +54,7 @@ npm run dev              # http://localhost:3200
 4. `vercel --prod --scope <team> --yes` and set the same env vars in Vercel.
 5. Set the Telegram webhook:
    `curl "https://api.telegram.org/bot$TOKEN/setWebhook?url=$APP_BASE_URL/api/telegram&secret_token=$TELEGRAM_WEBHOOK_SECRET"`
-6. `GET /api/test-alert?key=$CRON_SECRET` → confirm you receive the email + Telegram.
+6. `curl -H "Authorization: Bearer $CRON_SECRET" $APP_BASE_URL/api/test-alert` → confirm you receive the email + Telegram.
 7. Create a watcher in the UI (unlock with `EDIT_KEY`).
 
 ## API
@@ -69,7 +69,7 @@ npm run dev              # http://localhost:3200
 | `POST /api/cineplex/seatmap` | normalized seat map (+ match) for a session |
 | `GET /api/cineplex/sample-layout?theatreId=&filmId=` | real auditorium rows for the wizard |
 | `GET /api/cineplex/{theatres,movies,dates}` | catalog proxies for the UI |
-| `GET /api/test-alert` | fire a sample alert (`x-edit-key` or `?key=CRON_SECRET`) |
+| `GET /api/test-alert` | fire a sample alert (`x-edit-key` or Bearer `CRON_SECRET`) |
 | `POST /api/telegram` | bot webhook (`/start`, `/list`, `/pause_all`, `/resume_all`) |
 
 ## Watch options

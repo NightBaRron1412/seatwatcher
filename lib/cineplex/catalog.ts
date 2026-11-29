@@ -135,11 +135,19 @@ export async function listSessions(theatreId: number, filmId: number, isoDate: s
               isEnabledOnline: s.isShowtimeEnabledOnline !== false,
               isInThePast: !!s.isInThePast,
               auditorium: s.auditorium,
-              buyUrl: s.seatMapUrl || s.ticketingRedesignUrl || s.deeplinkUrl || s.ticketingUrl || '',
+              buyUrl: cineplexUrl(s.seatMapUrl || s.ticketingRedesignUrl || s.deeplinkUrl || s.ticketingUrl),
             });
   const merged = mergeSessions(out);
   await cacheSet(ckey, merged);
   return merged;
+}
+
+// Booking links are rendered as hrefs and sent in alerts: only https Cineplex hosts survive.
+export function cineplexUrl(u: unknown): string {
+  try {
+    const x = new URL(String(u || ''));
+    return x.protocol === 'https:' && /(^|\.)cineplex\.com$/.test(x.hostname) ? x.toString() : '';
+  } catch { return ''; }
 }
 
 // Cineplex lists one showtime once per seating area: the same vistaSessionId appears under

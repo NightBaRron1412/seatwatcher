@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchSeats, matchSignature, sigPick, sigSeats, sigTier } from '../lib/match';
 import { normalize } from '../lib/cineplex/seats';
-import { mergeSessions } from '../lib/cineplex/catalog';
+import { mergeSessions, cineplexUrl } from '../lib/cineplex/catalog';
 import { formatOk, effectiveRule, desiredDates, isExpired, inPreferredWindow, shouldAlert } from '../lib/watchers';
 import { describeWatch, weekdaysLabel } from '../lib/describe';
 import { parseWatch } from '../lib/watch-input';
@@ -210,4 +210,10 @@ test('monitoring freshness: never / ok / stale', () => {
   assert.equal(monitoringState(null), 'never');
   assert.equal(monitoringState(90), 'ok');
   assert.equal(monitoringState(25 * 60), 'stale');
+});
+
+test('booking links: only https Cineplex hosts survive', () => {
+  assert.equal(cineplexUrl('https://www.cineplex.com/en-Mobile/ticketing/preview?theatreId=7130&showtimeId=1'), 'https://www.cineplex.com/en-Mobile/ticketing/preview?theatreId=7130&showtimeId=1');
+  assert.equal(cineplexUrl('https://apis.cineplex.com/prod/x'), 'https://apis.cineplex.com/prod/x');
+  for (const bad of ['javascript:alert(1)', 'http://www.cineplex.com/', 'https://cineplex.com.evil.io/', 'https://evilcineplex.com/', '', null]) assert.equal(cineplexUrl(bad), '');
 });

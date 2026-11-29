@@ -55,6 +55,7 @@ export function SettingsSheet({ editKey, health, names, onClose, onLock }: {
         {!health ? <div className="skeleton" style={{ height: 96 }} /> : (
           <dl className="kv">
             {row('Website', true, 'Online')}
+            {row('Database', health.database !== false, health.database === false ? 'Rejecting access' : 'Connected')}
             {row('Seat checks', health.monitoring === 'ok', health.monitoring === 'never' ? 'Never run' : mins === null ? '—' : mins < 1 ? 'Ran under a minute ago' : `Ran ${mins} min ago`)}
             {row('Cineplex', health.cineplexReachable, health.cineplexReachable ? 'Responding' : 'Not responding')}
             {row('Alert delivery', health.notifyFailures === 0, health.notifyFailures ? `${health.notifyFailures} failed today` : 'No failures today')}

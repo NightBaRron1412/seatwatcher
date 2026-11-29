@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authed } from '@/lib/auth';
 import { formatOk } from '@/lib/watchers';
 import { svc } from '@/lib/supabase';
+import { cineplexUrl } from '@/lib/cineplex/catalog';
 import type { Watcher } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -35,5 +36,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     .order('ts', { ascending: false }).limit(1).maybeSingle();
   const meta = { lastCheckedAt: lastLog?.ts ?? null, nextPollAt: watcher.next_poll_at, pollIntervalSec: watcher.poll_interval_sec, status: watcher.status };
 
-  return NextResponse.json({ tracked: rows, meta });
+  return NextResponse.json({ tracked: rows.map((r) => ({ ...r, buy_url: cineplexUrl(r.buy_url) })), meta });
 }

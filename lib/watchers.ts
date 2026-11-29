@@ -342,8 +342,10 @@ export async function runDueWatchers(limit = 25): Promise<{ polled: number; skip
   // Atomic overlap guard: compare-and-set on app_config.updated_at, so two concurrent cron hits can't
   // both win (the old read-then-write lock could). A crashed run's lock expires after 90 s.
   await db.from('app_config').upsert({ key: 'poll_lock', value: 0, updated_at: new Date(0).toISOString() }, { onConflict: 'key', ignoreDuplicates: true });
-  const { data: got } = await db.from('app_config').update({ value: nowIso, updated_at: nowIso })
+  const { data: got, error: lockErr } = await db.from('app_config').update({ value: nowIso, updated_at: nowIso })
     .eq('key', 'poll_lock').lt('updated_at', new Date(Date.now() - 90_000).toISOString()).select('key');
+  // a DB failure must surface (the cron sees a 5xx), not masquerade as "another run holds the lock"
+  if (lockErr) throw new Error(`database: ${lockErr.message || lockErr.code || 'error'}`);
   if (!got?.length) return { polled: 0, skipped: 'locked' };
   try {
     return await runDueInner(db, nowIso, limit);
@@ -362,9 +364,10 @@ async function runDueInner(db: ReturnType<typeof svc>, nowIso: string, limit: nu
   if (quiet !== wasQuiet) await setConfig('last_quiet', quiet);
 
   // most overdue first, so a backlog after downtime drains fairly
-  const { data: due } = await db.from('watchers').select('*')
+  const { data: due, error: dueErr } = await db.from('watchers').select('*')
     .in('status', ['active', 'waiting_schedule']).lte('next_poll_at', nowIso)
     .or(`snooze_until.is.null,snooze_until.lte.${nowIso}`).order('next_poll_at', { ascending: true }).limit(limit);
+  if (dueErr) throw new Error(`database: ${dueErr.message || dueErr.code || 'error'}`);
   let polled = 0;
   for (const w of (due || []) as Watcher[]) {
     if (Date.now() > deadline) break; // the rest stay due and run on the next minute
