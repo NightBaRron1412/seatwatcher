@@ -11,13 +11,22 @@ create table if not exists watchers (
   target_date date,                                   -- single day; null = any bookable day
   date_range_start date,
   date_range_end date,
-  format_filter text,                                 -- substring match on experienceTypes
-  rules jsonb not null,                               -- SeatRule
+  format_filter text,                                 -- legacy single format (exact tag); superseded by formats_all
+  rules jsonb not null,                               -- SeatRule incl. soft prefs (depth, preferFromHour, offPeakMinTier, notifyNewShowtimes)
   channels jsonb not null default '{"email":true,"telegram":true}',
   next_poll_at timestamptz not null default now(),
   poll_interval_sec int not null default 900,
   created_at timestamptz not null default now()
 );
+-- Columns the app uses that older deployments may lack. Idempotent and additive: safe to re-run.
+alter table watchers add column if not exists target_dates date[];
+alter table watchers add column if not exists weekdays int[];
+alter table watchers add column if not exists earliest_hour int;
+alter table watchers add column if not exists latest_hour int;
+alter table watchers add column if not exists formats_all text[];
+alter table watchers add column if not exists formats_none text[];
+alter table watchers add column if not exists notify_on_reopen boolean not null default false;
+alter table watchers add column if not exists snooze_until timestamptz;
 create index if not exists watchers_due on watchers (next_poll_at) where status in ('active','waiting_schedule');
 
 -- one row per (watcher, showtime) we are tracking; holds last match signature for dedupe
@@ -34,6 +43,8 @@ create table if not exists showtimes_seen (
   updated_at timestamptz not null default now(),
   unique (watcher_id, showtime_id)
 );
+alter table showtimes_seen add column if not exists buy_url text;
+-- last_signature format: '<tier>|<best pick>|<all matching seats>' (older rows: '<seats>' — still readable)
 
 -- observability
 create table if not exists poll_log (

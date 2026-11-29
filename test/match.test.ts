@@ -9,7 +9,7 @@ function row(letter: string, pattern: string): SeatMap[number] {
     row: letter,
     seats: pattern.split('').map((c, i) => ({
       row: letter, num: i + 1, col: i + 1, id: `${letter}_${i + 1}`,
-      status: c === '.' ? 'Available' : 'Sold',
+      status: c === '.' ? 'Available' : 'Sold', type: 'Standard',
     })),
   };
 }

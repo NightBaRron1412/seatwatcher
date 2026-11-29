@@ -19,18 +19,21 @@ export async function GET(req: NextRequest) {
   const exc = (p.get('exclude') || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   const ok = (types: string[]) => {
     const t = types.map((x) => x.toLowerCase());
-    if (inc.length && !inc.every((f) => t.some((x) => x.includes(f)))) return false;
-    if (exc.length && t.some((x) => exc.some((f) => x.includes(f)))) return false;
+    // exact tags, same rule as the poller (D-BOX is a seat area, so it never excludes a showing)
+    if (inc.length && !inc.every((f) => t.includes(f))) return false;
+    if (exc.length && t.some((x) => x !== 'd-box' && exc.includes(x))) return false;
     return true;
   };
 
   try {
     const dates = await bookableDates(filmId);
     const formats = new Set<string>();
+    let sessionsSeen = 0;
     let picked: { showtimeId: number; when: string; map: unknown; rows: unknown } | null = null;
     for (const date of dates.slice(0, 6)) {
       let sessions;
       try { sessions = await listSessions(theatreId, filmId, date); } catch { continue; }
+      sessionsSeen += sessions.length;
       for (const x of sessions) for (const f of x.experienceTypes) if (f && f !== 'Regular') formats.add(f);
       if (!picked) {
         const bookable = sessions.filter((x) => !x.isInThePast && x.isReservedSeating && x.isEnabledOnline);
@@ -46,8 +49,9 @@ export async function GET(req: NextRequest) {
       }
       if (picked && formats.size >= 3) break;
     }
-    if (!picked) return NextResponse.json({ error: 'no matching bookable session', formats: [...formats] }, { status: 404 });
-    return NextResponse.json({ ...picked, formats: [...formats] });
+    // 200 with map:null = "no showing of this format yet" (honest), distinct from a provider failure (502)
+    if (!picked) return NextResponse.json({ map: null, rows: [], formats: [...formats], dates, sessionsSeen });
+    return NextResponse.json({ ...picked, formats: [...formats], dates, sessionsSeen });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

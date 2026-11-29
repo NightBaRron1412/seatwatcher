@@ -1,103 +1,107 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { hourLabel } from '@/lib/describe';
+import type { HealthView } from './Dashboard';
 import { toast } from './Toast';
-
-const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
-
-export function SettingsModal({ editKey, onClose }: { editKey: string; onClose: () => void }) {
-  const [on, setOn] = useState(false);
-  const [start, setStart] = useState(1);
-  const [end, setEnd] = useState(8);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/config').then((r) => r.json()).then((d) => {
-      if (d.quietHours) { setOn(true); setStart(d.quietHours.start); setEnd(d.quietHours.end); }
-    }).catch(() => {});
-  }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-
-  const save = async () => {
-    setSaving(true);
-    const r = await fetch('/api/config', { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-edit-key': editKey }, body: JSON.stringify({ quietHours: on ? { start, end } : null }) });
-    setSaving(false);
-    if (r.ok) { toast('Settings saved', 'ok'); onClose(); } else toast('Save failed', 'err');
-  };
-
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <h2>Settings</h2>
-        <p className="step-sub">Global preferences for all watchers.</p>
-        <div className="field">
-          <div className={`toggle ${on ? 'on' : ''}`} onClick={() => setOn(!on)}>🌙 Quiet hours — hold alerts overnight {on ? '✓' : ''}</div>
-          <div className="note">During quiet hours no alerts are sent; matches still show in the app, and you get one “what’s available” summary when quiet hours end.</div>
-        </div>
-        {on && (
-          <div className="row2">
-            <div className="field">
-              <label>From</label>
-              <select className="input" value={start} onChange={(e) => setStart(Number(e.target.value))}>
-                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
-              </select>
-            </div>
-            <div className="field">
-              <label>Until</label>
-              <select className="input" value={end} onChange={(e) => setEnd(Number(e.target.value))}>
-                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
-              </select>
-            </div>
-          </div>
-        )}
-        <div className="modal-foot">
-          <button className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={saving}>{saving ? <span className="spin" /> : 'Save'}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
+import { Sheet, Switch, ago, api } from './ui';
 
 interface LogRow { ts: string; outcome: string; note: string; watcher_id: string | null }
-const LABELS: Record<string, string> = { alert: '🎟️ Seat alert', wake_digest: '☀️ Morning summary', alert_suppressed: '🌙 Held (quiet hours)', schedule_released: '📅 Schedule released', done: '✔️ Finished' };
+// consumer-meaningful events only; raw poll/cron chatter stays out of the UI
+const LABELS: Record<string, string> = {
+  alert: 'Alert sent', notify_error: 'Alert failed to send', new_showtimes: 'New screenings', schedule_released: 'Showtimes released',
+  alert_suppressed: 'Held for quiet hours', wake_digest: 'Morning summary', done: 'Watch finished', health_alert: 'System problem reported',
+};
 
-export function HistoryModal({ editKey, names, onClose }: { editKey: string; names: Record<string, string>; onClose: () => void }) {
-  const [rows, setRows] = useState<LogRow[] | null>(null);
+export function SettingsSheet({ editKey, health, names, onClose, onLock }: {
+  editKey: string; health: HealthView | null; names: Record<string, string>; onClose: () => void; onLock: () => void;
+}) {
+  const [quiet, setQuiet] = useState(false);
+  const [start, setStart] = useState(1);
+  const [end, setEnd] = useState(8);
+  const [savingQuiet, setSavingQuiet] = useState(false);
+  const [log, setLog] = useState<LogRow[] | null>(null);
+  const [testing, setTesting] = useState(false);
+
   useEffect(() => {
-    fetch('/api/activity', { headers: { 'x-edit-key': editKey } }).then((r) => r.json())
-      .then((d) => setRows((d.recent || []).filter((x: LogRow) => LABELS[x.outcome]))).catch(() => setRows([]));
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
-  }, [editKey, onClose]);
+    fetch('/api/config').then((r) => r.json()).then((d) => { if (d.quietHours) { setQuiet(true); setStart(d.quietHours.start); setEnd(d.quietHours.end); } }).catch(() => {});
+    api<{ recent: LogRow[] }>(editKey, '/api/activity').then((d) => setLog(d.recent.filter((x) => LABELS[x.outcome]))).catch(() => setLog([]));
+  }, [editKey]);
+
+  const saveQuiet = async (on: boolean, s = start, e = end) => {
+    setSavingQuiet(true);
+    try { await api(editKey, '/api/config', { method: 'PATCH', body: JSON.stringify({ quietHours: on ? { start: s, end: e } : null }) }); toast(on ? 'Quiet hours saved' : 'Quiet hours off', 'ok'); }
+    catch (err) { toast((err as Error).message, 'err'); }
+    setSavingQuiet(false);
+  };
+  const test = async () => {
+    setTesting(true);
+    try {
+      const d = await api<{ email: boolean; telegram: boolean; configured: { email: boolean; telegram: boolean } }>(editKey, '/api/test-alert');
+      const part = (ok: boolean, conf: boolean, n: string) => `${n} ${ok ? 'sent' : conf ? 'failed' : 'not set up'}`;
+      toast(`${part(d.email, d.configured.email, 'Email')} · ${part(d.telegram, d.configured.telegram, 'Telegram')}`, d.email || d.telegram ? 'ok' : 'err');
+    } catch (e) { toast((e as Error).message, 'err'); }
+    setTesting(false);
+  };
+
+  const row = (label: string, ok: boolean | null, text: string) => (
+    <><dt>{label}</dt><dd><span className={`dot ${ok === null ? 'idle' : ok ? 'ok' : 'warn'}`} aria-hidden />{text}</dd></>
+  );
+  const mins = health?.lastPollAgoSec != null ? Math.round(health.lastPollAgoSec / 60) : null;
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-        <h2>Alert history</h2>
-        <p className="step-sub">Recent alerts and events across your watchers.</p>
-        {!rows ? <div style={{ padding: 20 }}><span className="spin" /></div>
-          : rows.length === 0 ? <p className="note">No alerts yet.</p>
-            : <div className="st-list" style={{ maxHeight: 380 }}>
-                {rows.map((x, i) => (
-                  <div className="st-row" key={i} style={{ cursor: 'default' }}>
-                    <span className="st-when">{LABELS[x.outcome]} <small>· {x.watcher_id && names[x.watcher_id] ? names[x.watcher_id] : ''}</small><br /><small style={{ color: 'var(--ink-dim)' }}>{x.note}</small></span>
-                    <span className="st-remain">{rel(x.ts)}</span>
-                  </div>
-                ))}
-              </div>}
-        <div className="modal-foot"><span /><button className="btn" onClick={onClose}>Close</button></div>
-      </div>
-    </div>
-  );
-}
+    <Sheet title="Settings" onClose={onClose} narrow>
+      <section className="step" aria-labelledby="sys-h">
+        <div className="step-h"><h3 id="sys-h">System status</h3></div>
+        {!health ? <div className="skeleton" style={{ height: 96 }} /> : (
+          <dl className="kv">
+            {row('Website', true, 'Online')}
+            {row('Seat checks', health.monitoring === 'ok', health.monitoring === 'never' ? 'Never run' : mins === null ? '—' : mins < 1 ? 'Ran under a minute ago' : `Ran ${mins} min ago`)}
+            {row('Cineplex', health.cineplexReachable, health.cineplexReachable ? 'Responding' : 'Not responding')}
+            {row('Alert delivery', health.notifyFailures === 0, health.notifyFailures ? `${health.notifyFailures} failed today` : 'No failures today')}
+          </dl>
+        )}
+        {health && health.problems.length > 0 && <ul style={{ margin: '12px 0 0 18px', fontSize: 13.5 }} className="muted">{health.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      </section>
 
-function rel(iso: string): string {
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 90) return `${Math.round(s)}s ago`;
-  if (s < 5400) return `${Math.round(s / 60)}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
+      <section className="step" aria-labelledby="alerts-h">
+        <div className="step-h"><h3 id="alerts-h">Alerts</h3></div>
+        <Switch on={quiet} onChange={(v) => { setQuiet(v); saveQuiet(v); }} title="Quiet hours"
+          desc="Hold alerts overnight. Matches still appear here, and you get one summary when quiet hours end." />
+        {quiet && (
+          <div className="pair" style={{ paddingLeft: 48 }}>
+            <label><span className="label">From</span>
+              <select className="input" value={start} disabled={savingQuiet} onChange={(e) => { const v = Number(e.target.value); setStart(v); if (v !== end) saveQuiet(true, v, end); }}>
+                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </select></label>
+            <label><span className="label">Until</span>
+              <select className="input" value={end} disabled={savingQuiet} onChange={(e) => { const v = Number(e.target.value); setEnd(v); if (v !== start) saveQuiet(true, start, v); }}>
+                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+              </select></label>
+          </div>
+        )}
+        <div className="field">
+          <button className="btn" onClick={test} disabled={testing}>{testing ? <span className="spin" /> : null}Send a test alert</button>
+          <p className="hint">Sends one clearly marked sample to each channel that’s set up</p>
+        </div>
+      </section>
+
+      <section className="step" aria-labelledby="act-h">
+        <div className="step-h"><h3 id="act-h">Recent activity</h3></div>
+        {!log ? <div className="skeleton" style={{ height: 80 }} /> : log.length === 0 ? <p className="muted" style={{ fontSize: 14 }}>No alerts yet.</p> : (
+          <ul className="log">
+            {log.slice(0, 15).map((x, i) => (
+              <li key={i}>
+                <span><b style={{ fontWeight: 600 }}>{LABELS[x.outcome]}</b>{x.watcher_id && names[x.watcher_id] ? ` · ${names[x.watcher_id]}` : ''}<br /><span className="faint">{x.note}</span></span>
+                <span className="faint">{ago(x.ts)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="step">
+        <button className="btn quiet" onClick={onLock}>Lock this device</button>
+      </section>
+    </Sheet>
+  );
 }

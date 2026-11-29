@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const watcherId = new URL(req.url).searchParams.get('watcherId');
-  let q = svc().from('poll_log').select('ts,outcome,note,watcher_id').order('ts', { ascending: false }).limit(30);
+  let q = svc().from('poll_log').select('ts,outcome,note,watcher_id').not('outcome', 'in', '(polled,heartbeat)').order('ts', { ascending: false }).limit(50);
   if (watcherId) q = q.eq('watcher_id', watcherId);
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

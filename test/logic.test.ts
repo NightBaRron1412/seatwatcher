@@ -84,11 +84,15 @@ test('isExpired: fixed date in the past is done; future/any-day is not', () => {
 });
 
 test('formatOk: must include all, exclude none (D-BOX + Dolby, no 3D)', () => {
-  const w = baseWatcher({ formats_all: ['D-BOX', 'Dolby', 'UltraAVX'], formats_none: ['3D'] });
+  const w = baseWatcher({ formats_all: ['D-BOX', 'Dolby Atmos', 'UltraAVX'], formats_none: ['3D'] });
   assert.equal(formatOk(w, ['UltraAVX', 'D-BOX', 'Dolby Atmos']), true);   // exact target
   assert.equal(formatOk(w, ['UltraAVX', '3D', 'D-BOX', 'Dolby Atmos']), false); // has 3D -> excluded
   assert.equal(formatOk(w, ['UltraAVX', 'Dolby Atmos']), false);           // missing D-BOX
   assert.equal(formatOk(w, ['Regular']), false);
+});
+
+test('formatOk: a partial label no longer matches (no substring widening)', () => {
+  assert.equal(formatOk(baseWatcher({ formats_all: ['Dolby'] }), ['Dolby Atmos']), false);
 });
 
 test('formatOk: legacy single format_filter still works; empty = any', () => {

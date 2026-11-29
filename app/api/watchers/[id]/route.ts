@@ -1,21 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authed } from '@/lib/auth';
 import { svc } from '@/lib/supabase';
+import { parseWatch } from '@/lib/watch-input';
 
 export const dynamic = 'force-dynamic';
 
-const EDITABLE = ['label', 'status', 'target_date', 'target_dates', 'date_range_start', 'date_range_end',
-  'weekdays', 'earliest_hour', 'latest_hour', 'format_filter', 'formats_all', 'formats_none', 'notify_on_reopen',
-  'rules', 'channels', 'theatre_ids', 'theatre_names', 'movie_title', 'film_id', 'poster_url', 'snooze_until'];
+const FILTERS = ['rules', 'film_id', 'theatre_ids', 'formats_all', 'formats_none', 'format_filter', 'target_dates', 'target_date',
+  'date_range_start', 'date_range_end', 'weekdays', 'earliest_hour', 'latest_hour', 'notify_on_reopen'];
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!authed(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const { id } = await params;
-  const b = await req.json();
-  const patch: Record<string, unknown> = {};
-  for (const k of EDITABLE) if (k in b) patch[k] = b[k];
-  if (b.status === 'active') patch.next_poll_at = new Date().toISOString(); // resume => poll now
-  const { data, error } = await svc().from('watchers').update(patch).eq('id', id).select().single();
+  let patch: Record<string, unknown>;
+  try { patch = parseWatch(await req.json(), true); }
+  catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 400 }); }
+  const db = svc();
+  // Changing what's watched starts the watch over: forget tracked showings and the "already checked"
+  // marker, so the next check re-records the list silently instead of announcing every showing that
+  // newly fits the edited filters as a "new screening". Current matches alert again under the new rules.
+  if (FILTERS.some((k) => k in patch)) {
+    await db.from('showtimes_seen').delete().eq('watcher_id', id);
+    await db.from('poll_log').delete().eq('watcher_id', id).eq('outcome', 'polled');
+  }
+  if (patch.status === 'active' || FILTERS.some((k) => k in patch)) patch.next_poll_at = new Date().toISOString();
+  const { data, error } = await db.from('watchers').update(patch).eq('id', id).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }

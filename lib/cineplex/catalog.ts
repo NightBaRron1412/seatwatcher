@@ -57,15 +57,40 @@ export async function listTheatres(geo: Geo = DEFAULT_GEO): Promise<Theatre[]> {
   return out; // relevance order preserved (nearby first)
 }
 
-// ---- Bookable movies (for the live movie list on the site) ----
+// ---- Movies: bookable list + full catalog (announced titles without showtimes yet) ----
+interface RawMovie {
+  id: number; name: string; filmUrl?: string; mediumPosterImageUrl?: string; largePosterImageUrl?: string;
+  releaseDate?: string; runtimeInMinutes?: number; isNowPlaying?: boolean; isComingSoon?: boolean; hasShowtimes?: boolean;
+}
+const toMovie = (m: RawMovie, availability: Movie['availability']): Movie => ({
+  id: m.id, name: m.name, filmUrl: m.filmUrl, mediumPosterImageUrl: m.mediumPosterImageUrl,
+  largePosterImageUrl: m.largePosterImageUrl, releaseDate: m.releaseDate?.slice(0, 10), runtimeInMinutes: m.runtimeInMinutes, availability,
+});
+
 export async function listBookableMovies(): Promise<Movie[]> {
-  const cached = await cacheGet<Movie[]>('movies', 3600); // changes daily-ish
+  const cached = await cacheGet<Movie[]>('movies:v2', 3600); // changes daily-ish
   if (cached) return cached;
   const r = await cpxGet<any>('/cpx/theatrical/api/v1/movies/bookable?language=en');
-  const arr: any[] = Array.isArray(r) ? r : r?.movies || r?.data || [];
-  const out = arr.map((m) => ({ id: m.id, name: m.name, filmUrl: m.filmUrl, mediumPosterImageUrl: m.mediumPosterImageUrl }));
-  if (out.length) await cacheSet('movies', out);
+  const arr: RawMovie[] = Array.isArray(r) ? r : r?.movies || r?.data || [];
+  const out = arr.map((m) => toMovie(m, m.isNowPlaying ? 'now_showing' : 'presale'));
+  if (out.length) await cacheSet('movies:v2', out);
   return out;
+}
+
+// Bookable movies first, then announced (coming soon, no showtimes yet). Titles neither bookable nor
+// upcoming are dropped — they're not something you can watch for. Catalog failure degrades to bookable only.
+export async function listMovies(): Promise<Movie[]> {
+  const bookable = await listBookableMovies();
+  let announced = await cacheGet<Movie[]>('movies:announced', 6 * 3600);
+  if (!announced) {
+    try {
+      const r = await cpxGet<{ items?: RawMovie[] }>('/cpx/theatrical/api/v1/movies?language=en');
+      const ids = new Set(bookable.map((m) => m.id));
+      announced = (r?.items || []).filter((m) => m.isComingSoon && !ids.has(m.id)).map((m) => toMovie(m, 'announced'));
+      if (announced.length) await cacheSet('movies:announced', announced);
+    } catch { announced = []; }
+  }
+  return [...bookable, ...announced];
 }
 
 // ---- Bookable dates for a film (the "next-week published" signal) ----
@@ -90,7 +115,7 @@ const SESSIONS_TTL_SEC = 150; // showtimes change slowly; cache to cut Cineplex 
 export async function listSessions(theatreId: number, filmId: number, isoDate: string): Promise<Session[]> {
   const ckey = `st:${theatreId}:${filmId}:${isoDate}`;
   const cached = await cacheGet<Session[]>(ckey, SESSIONS_TTL_SEC);
-  if (cached) return cached;
+  if (cached) return mergeSessions(cached);
   const q = `language=en&locationId=${theatreId}&date=${mdy(isoDate)}&filmId=${filmId}`;
   const r = await cpxGet<any[]>(`/cpx/theatrical/api/v1/showtimes?${q}`);
   const out: Session[] = [];
@@ -112,6 +137,22 @@ export async function listSessions(theatreId: number, filmId: number, isoDate: s
               auditorium: s.auditorium,
               buyUrl: s.seatMapUrl || s.ticketingRedesignUrl || s.deeplinkUrl || s.ticketingUrl || '',
             });
-  await cacheSet(ckey, out);
-  return out;
+  const merged = mergeSessions(out);
+  await cacheSet(ckey, merged);
+  return merged;
+}
+
+// Cineplex lists one showtime once per seating area: the same vistaSessionId appears under
+// ["UltraAVX","D-BOX",...] (D-BOX area) and ["UltraAVX",...] (standard area). Merge them into one
+// session whose tags are the union, so a showtime is processed — and alerted — exactly once.
+export function mergeSessions(list: Session[]): Session[] {
+  const byId = new Map<number, Session>();
+  for (const s of list) {
+    const prev = byId.get(s.showtimeId);
+    if (!prev) { byId.set(s.showtimeId, { ...s, experienceTypes: [...s.experienceTypes] }); continue; }
+    for (const t of s.experienceTypes) if (!prev.experienceTypes.includes(t)) prev.experienceTypes.push(t);
+    // prefer the standard-area seat-map link (no dbox=True filter) so the picker shows the whole room
+    if (prev.buyUrl.includes('dbox=True') && s.buyUrl && !s.buyUrl.includes('dbox=True')) prev.buyUrl = s.buyUrl;
+  }
+  return [...byId.values()];
 }

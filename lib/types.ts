@@ -1,6 +1,7 @@
 export type SeatStatus = 'Available' | 'Sold' | 'Unknown' | string;
 
-export interface Seat { row: string; num: number; col: number; id: string; status: SeatStatus; type: string }
+// x/y are physical grid positions (area offset + column/row). Adjacency and centering use x, never seat numbers.
+export interface Seat { row: string; num: number; col: number; id: string; status: SeatStatus; type: string; x?: number; y?: number }
 export interface SeatRow { row: string; seats: Seat[] }
 export type SeatMap = SeatRow[];
 
@@ -13,11 +14,17 @@ export interface Theatre {
   address?: string;
 }
 
+// booking = tickets on sale; announced = known release, no showtimes yet (a watch waits for them)
+export type MovieAvailability = 'now_showing' | 'presale' | 'announced';
 export interface Movie {
   id: number;
   name: string;
   filmUrl?: string;
   mediumPosterImageUrl?: string;
+  largePosterImageUrl?: string;
+  releaseDate?: string;
+  runtimeInMinutes?: number;
+  availability?: MovieAvailability;
 }
 
 export interface Session {
@@ -41,14 +48,24 @@ export interface SeatRule {
   minContiguous: number;       // 1 = any single seat
   excludeSideSeats: number;    // trim N from each end of a row by position
   seatType?: 'any' | 'standard' | 'dbox'; // which seat kind to match (default any); wheelchair/companion never match
-  centered?: boolean;          // only the central ~50% of each row
+  centered?: boolean;          // only the central ~50% of the auditorium width
+  // ---- soft preferences: rank valid matches, never widen or override the hard rules above ----
+  depth?: number;              // ideal distance from the screen, 0 = front row .. 1 = back row
+  preferFromHour?: number;     // preferred showtime window (local hour, inclusive)
+  preferToHour?: number;
+  offPeakMinTier?: MatchTier;  // outside the preferred window, only alert for this tier or better
+  notifyNewShowtimes?: boolean; // also alert when a new screening matching the filters appears
 }
+
+export type MatchTier = 'ideal' | 'great' | 'acceptable';
+export interface SeatPick { row: string; seats: string[]; tier: MatchTier; reason: string }
 
 export interface MatchResult {
   hasMatch: boolean;
   bestBlock: { row: string; startSeat: number; endSeat: number; length: number } | null;
   matchedSeats: string[];      // human labels e.g. "J5"
   totalAvailable: number;      // available seats within the rule's row/number zone
+  pick: SeatPick | null;       // best group of exactly minContiguous seats, ranked by soft preferences
 }
 
 export type WatcherStatus = 'waiting_schedule' | 'active' | 'paused' | 'done';

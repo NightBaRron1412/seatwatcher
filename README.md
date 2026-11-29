@@ -1,4 +1,4 @@
-# 🎟️ SeatWatcher
+# SeatWatcher
 
 Watch Cineplex showtimes and get pinged (email + Telegram) the instant a seat matching
 your **row + seat-number rules** opens up — across **multiple theatres**, and even for
@@ -18,9 +18,11 @@ stored payment, no auto-purchase.
   runs the daily watchdog declared in `vercel.json`; keep the external poll schedule enabled.
 - **Cost-aware**: pre-filters on the free `seatsRemaining`, orders soonest-first, and caps
   seat-map fetches per cycle (`SEAT_FETCH_BUDGET`) so we never hammer Cineplex.
-- **Health monitoring** (`/api/health`): flags a stale poller or an unreachable Cineplex API,
-  alerts you (deduped), and sends a daily "still healthy" heartbeat — silence never looks like
-  "no seats". Point UptimeRobot at `/api/health` for external liveness too.
+- **Health monitoring** (`/api/health`): reports monitoring (poller heartbeat), Cineplex reachability and alert
+  delivery separately. A poller that has never run, or hasn't run for 20 min, is flagged even when no watches exist.
+  The UI marks watches *not being checked* instead of showing them as healthy.
+- **Reliability**: atomic poll lock (compare-and-set), 45 s run budget, most-overdue-first, per-watcher failure
+  isolation, and Cineplex's per-area duplicate sessions merged so each showtime is processed once.
 
 ## Cineplex API (undocumented — see `REPORT.md` for the full endpoint table)
 Base `https://apis.cineplex.com/prod`, header `Ocp-Apim-Subscription-Key`. Theatres, bookable
@@ -71,8 +73,24 @@ npm run dev              # http://localhost:3200
 | `POST /api/telegram` | bot webhook (`/start`, `/list`, `/pause_all`, `/resume_all`) |
 
 ## Watch options
-Date: **any day**, **pick specific days** (multi-select), or **date range** — each composable with a
-**weekday filter** (e.g. every Sat, even for unpublished weeks) and an **earliest/latest showtime** window.
-Seats: acceptable **rows** (seeded from the real auditorium), **seat-number range**, **min seats together**,
-**skip N side seats**. Plus **format/experience** filter and **notify-only-on-reopen** (sell-out → free).
-A fixed-date watcher auto-completes (`done`) once its last date passes.
+- **Movie**: on sale now, or announced but not yet on sale (`/movies` catalog). The watch waits for showtimes, alerts when they're released, then watches seats.
+- **Theatres**: any number; favourites are starred locally and listed first.
+- **Format**: per tag, *Either / Required / Never*. Tags match **exactly** (case-insensitive): `IMAX` never matches `IMAX 70mm`.
+  `D-BOX` is a seating area inside a showing, not a showing format, so it's enforced per seat.
+- **When**: any day, *from a date* (open-ended), between dates, or specific days, plus weekday filter. Two kinds of time limit:
+  a hard window (*only showings starting between…*) and a soft preferred window. Outside the preferred window, alerts fire
+  only for seats at or above a chosen tier.
+- **Seats**: group size (physically adjacent: aisles and gaps break a group), *centre only* (hard, middle half of the room),
+  an ideal distance from the screen (soft), optional row limit, seat-number range, side trim, seat type. Accessible seats never match.
+
+## Matching
+Hard rules filter; soft preferences only rank. Each valid group of N seats is scored on centring and depth across the
+whole auditorium (real grid geometry, including area offsets such as the D-BOX row), then labelled
+**ideal / great / acceptable** with a plain-English reason ("1 seat in row K, centred, at your ideal distance").
+
+## Alerts (dedupe policy)
+Per showtime, alert when it goes **no match → match**, or when the best tier **improves**. Never alert for unchanged
+availability. If seats vanish and come back, re-alert at most once per **30 min** (checkout holds make seats flap).
+A change blocked by that window is held, not dropped: it alerts once the window ends. Editing a watch's filters
+starts it over silently (no fake "new screening" alerts). More than 3 showtimes matching at once are sent as one digest, best seats first. Failed deliveries roll back and retry on
+the next cycle. Showtime releases during quiet hours are announced right after them. Prices aren't included: Cineplex only exposes them inside a signed-in checkout session.
