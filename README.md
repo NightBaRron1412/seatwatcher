@@ -4,7 +4,7 @@ Watch Cineplex showtimes and get pinged (email + Telegram) the instant a seat ma
 your **row + seat-number rules** opens up — across **multiple theatres**, and even for
 **weeks that aren't published yet** (it waits and alerts you when the schedule drops).
 
-Alert-only: every alert deep-links to Cineplex's seat picker so you buy in one tap. No
+Alert-only: every alert deep-links into Cineplex's checkout for that showing (`deeplinkUrl`; the `seatMapUrl` preview can't sell tickets). No
 stored payment, no auto-purchase.
 
 ## How it works

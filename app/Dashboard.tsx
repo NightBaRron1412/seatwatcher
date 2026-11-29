@@ -376,7 +376,7 @@ function Landing({ onUnlock }: { onUnlock: (k: string) => void }) {
         <section className="land-hero">
           <div>
             <h1>The seats you want, the moment they open</h1>
-            <p className="lede">Good seats for big releases go in minutes, and come back one at a time when people cancel. SeatWatcher watches Cineplex for you and alerts you when seats that meet your rules are free, with a link straight to the seat picker.</p>
+            <p className="lede">Good seats for big releases go in minutes, and come back one at a time when people cancel. SeatWatcher watches Cineplex for you and alerts you when seats that meet your rules are free, with a link straight into Cineplex checkout for that showing.</p>
             <form className="unlock" onSubmit={submit}>
               <label className="sr" htmlFor="key">Access key</label>
               <input id="key" className="input" type="password" autoComplete="current-password" placeholder="Access key" value={k} onChange={(e) => setK(e.target.value)} />
@@ -389,7 +389,7 @@ function Landing({ onUnlock }: { onUnlock: (k: string) => void }) {
         <section className="land-steps" aria-label="How it works">
           <div><span className="n">01</span><h3>Pick the film</h3><p>On sale now or not yet announced: SeatWatcher waits for showtimes and tells you when they drop.</p></div>
           <div><span className="n">02</span><h3>Describe a good seat</h3><p>How many together, how central, how far back, which formats and nights. Exact formats only: IMAX never stands in for IMAX 70mm.</p></div>
-          <div><span className="n">03</span><h3>Book in one tap</h3><p>The alert names the showing, the exact seats and why they fit, and opens Cineplex’s seat picker. Nothing is bought for you.</p></div>
+          <div><span className="n">03</span><h3>Book in one tap</h3><p>The alert names the showing, the exact seats and why they fit, and opens Cineplex checkout for that showing. Nothing is bought for you.</p></div>
         </section>
         <footer className="land-foot"><span>Not affiliated with Cineplex. Seats aren’t held or guaranteed.</span><span>Alerts by email and Telegram</span></footer>
       </main>

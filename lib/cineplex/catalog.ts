@@ -135,7 +135,9 @@ export async function listSessions(theatreId: number, filmId: number, isoDate: s
               isEnabledOnline: s.isShowtimeEnabledOnline !== false,
               isInThePast: !!s.isInThePast,
               auditorium: s.auditorium,
-              buyUrl: cineplexUrl(s.seatMapUrl || s.ticketingRedesignUrl || s.deeplinkUrl || s.ticketingUrl),
+              // deeplinkUrl opens Cineplex's purchase flow ("Continue ticket purchase"); seatMapUrl is a
+              // view-only preview, and the ticketing URLs need a signed-in Cineplex session.
+              buyUrl: cineplexUrl(s.deeplinkUrl || s.seatMapUrl),
             });
   const merged = mergeSessions(out);
   await cacheSet(ckey, merged);
@@ -155,12 +157,13 @@ export function cineplexUrl(u: unknown): string {
 // session whose tags are the union, so a showtime is processed — and alerted — exactly once.
 export function mergeSessions(list: Session[]): Session[] {
   const byId = new Map<number, Session>();
+  const stdArea = new Map<number, boolean>(); // does the kept buyUrl come from the standard (non-D-BOX) listing?
   for (const s of list) {
     const prev = byId.get(s.showtimeId);
-    if (!prev) { byId.set(s.showtimeId, { ...s, experienceTypes: [...s.experienceTypes] }); continue; }
+    if (!prev) { byId.set(s.showtimeId, { ...s, experienceTypes: [...s.experienceTypes] }); stdArea.set(s.showtimeId, !s.experienceTypes.includes('D-BOX')); continue; }
     for (const t of s.experienceTypes) if (!prev.experienceTypes.includes(t)) prev.experienceTypes.push(t);
-    // prefer the standard-area seat-map link (no dbox=True filter) so the picker shows the whole room
-    if (prev.buyUrl.includes('dbox=True') && s.buyUrl && !s.buyUrl.includes('dbox=True')) prev.buyUrl = s.buyUrl;
+    // prefer the standard seating area's booking link, so checkout starts with the regular tickets
+    if (!stdArea.get(s.showtimeId) && !s.experienceTypes.includes('D-BOX') && s.buyUrl) { prev.buyUrl = s.buyUrl; stdArea.set(s.showtimeId, true); }
   }
   return [...byId.values()];
 }

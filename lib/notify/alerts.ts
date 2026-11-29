@@ -121,7 +121,7 @@ export function digestEmail(movie: string, items: AlertItem[], appUrl: string): 
 <div style="background:#161617;border:1px solid #2a2a2c;border-radius:12px;padding:20px">
   <div style="font-size:12px;color:#f0b44c;font-weight:600">${list.length} showtimes</div>
   <div style="font-size:22px;font-weight:600;margin:6px 0 4px">${esc(movie)}</div>
-  <div style="font-size:14px;color:#bdb7ad">Best seats first. Each link opens that showtime’s seat picker.</div>
+  <div style="font-size:14px;color:#bdb7ad">Best seats first. Each link starts checkout for that showing on Cineplex.</div>
   <table role="presentation" style="width:100%;border-collapse:collapse;margin-top:12px">${rows}</table>
   ${more}
 </div>`);

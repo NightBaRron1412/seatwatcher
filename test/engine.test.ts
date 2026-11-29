@@ -48,12 +48,12 @@ test('mergeSessions collapses the D-BOX/standard duplicates into one showtime', 
   const s = (tags: string[], url: string): Session => ({ showtimeId: 444580, startDateTime: '2026-12-18T15:20:00', startDateTimeUtc: '2026-12-18T20:20:00Z',
     experienceTypes: tags, seatsRemaining: 116, isSoldOut: false, isReservedSeating: true, isEnabledOnline: true, isInThePast: false, buyUrl: url });
   const out = mergeSessions([
-    s(['UltraAVX', 'D-BOX', 'Dolby Atmos'], 'https://x/preview?showtimeId=444580&dbox=True'),
-    s(['UltraAVX', 'Dolby Atmos'], 'https://x/preview?showtimeId=444580'),
+    s(['UltraAVX', 'D-BOX', 'Dolby Atmos'], 'https://x/deeplink?s=444580&a=0000000004'),
+    s(['UltraAVX', 'Dolby Atmos'], 'https://x/deeplink?s=444580&a=0000000001'),
   ]);
   assert.equal(out.length, 1);
   assert.deepEqual(out[0].experienceTypes, ['UltraAVX', 'D-BOX', 'Dolby Atmos']);
-  assert.equal(out[0].buyUrl, 'https://x/preview?showtimeId=444580');
+  assert.equal(out[0].buyUrl, 'https://x/deeplink?s=444580&a=0000000001', 'standard-area booking link wins');
 });
 
 // ---- geometry: real layout shape from Yonge-Dundas AVX #7 ----
