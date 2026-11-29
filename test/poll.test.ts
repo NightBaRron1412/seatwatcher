@@ -128,3 +128,15 @@ test('showtimes released during quiet hours are announced after quiet hours, not
   assert.match(sent[0], /Showtimes are out/);
   assert.equal(watcher()['status' as never], 'active');
 });
+
+test('a failed write is retried, so the next cycle does not announce the showing as new', async () => {
+  db.t('watchers').push(W({ rules: { ...W().rules, notifyNewShowtimes: true } }));
+  sessions = [{ id: 101, tags: ['UltraAVX'], hour: 21 }];
+  db.t('poll_log').push({ watcher_id: 'w1', outcome: 'polled' }); // watch already seeded, 101 is genuinely new
+  db.failUpserts = { showtimes_seen: 1 };      // the first showtimes_seen write (showing 100's update) fails once
+  await cycle();                               // 101 is genuinely new -> one alert
+  assert.equal(sent.filter((m) => /New screening/.test(m)).length, 1);
+  assert.ok(db.t('showtimes_seen').some((r) => r.showtime_id === 101), 'row stored despite a failed first attempt');
+  await cycle();
+  assert.equal(sent.filter((m) => /New screening/.test(m)).length, 1, 'no repeat "new" alert next cycle');
+});

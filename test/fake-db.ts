@@ -2,6 +2,7 @@
 type Row = Record<string, any>;
 export class FakeDb {
   tables: Record<string, Row[]> = {};
+  failUpserts: Record<string, number> = {}; // table -> next N upserts return an error (flaky DB write)
   t(name: string) { return (this.tables[name] ||= []); }
   from(name: string) { return new Q(this, name); }
 }
@@ -35,6 +36,7 @@ class Q { // thenable: `await q` runs the query
     const match = (r: Row) => this.preds.every((p) => p(r));
     if (this.op === 'insert') { rows.push({ id: rows.length + 1, ts: new Date().toISOString(), ...this.payload }); return { data: null, error: null }; }
     if (this.op === 'upsert') {
+      if ((this.db.failUpserts[this.name] ?? 0) > 0) { this.db.failUpserts[this.name]--; return { data: null, error: { message: 'simulated write failure' } }; }
       const hit = rows.find((r) => this.conflict.every((k) => r[k] === this.payload[k]));
       if (hit) { if (!this.ignoreDup) Object.assign(hit, this.payload); } else rows.push({ ...this.payload });
       return { data: null, error: null };

@@ -320,12 +320,19 @@ async function deliver(w: Watcher, telegram: () => Promise<boolean>, mail: () =>
 
 export { summarize };
 
+// Record a showtime's state. Errors used to be ignored: a lost write made the next cycle treat the
+// showtime as never seen (a false "new screening", or a repeat alert). Retry once, then log loudly.
 async function upsertSeen(watcher_id: string, s: Session, theatreId: number, sig: string, buyUrl = '', seats: number | null = s.seatsRemaining) {
-  await svc().from('showtimes_seen').upsert({
+  const row = {
     watcher_id, showtime_id: s.showtimeId, theatre_id: theatreId,
     starts_at: s.startDateTimeUtc, format: s.experienceTypes.join(', '),
     last_signature: sig, seats_remaining: seats, buy_url: buyUrl, updated_at: new Date().toISOString(),
-  }, { onConflict: 'watcher_id,showtime_id' });
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error } = await svc().from('showtimes_seen').upsert(row, { onConflict: 'watcher_id,showtime_id' });
+    if (!error) return;
+    if (attempt) await log(watcher_id, 'db_error', `showtimes_seen ${s.showtimeId}: ${error.message || error.code}`);
+  }
 }
 
 async function purgePast(watcher_id: string) {
