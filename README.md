@@ -61,7 +61,7 @@ npm run dev              # http://localhost:3200
 | Route | Purpose |
 |---|---|
 | `GET /api/poll` | cron: poll all due watchers (Bearer `CRON_SECRET`) |
-| `GET /api/health[?watchdog=1]` | status JSON / cron watchdog + heartbeat |
+| `GET /api/health[?watchdog=1]` | status JSON / cron watchdog (messages only on breakage and recovery) |
 | `GET/POST /api/watchers` · `PATCH/DELETE /api/watchers/[id]` | CRUD — **all need `x-edit-key`** (reads are private) |
 | `POST /api/watchers/[id]/poll` | check one watcher now |
 | `GET /api/watchers/[id]/status?live=1` | tracked showtimes + live seat-map preview (key-gated) |

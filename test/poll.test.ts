@@ -13,10 +13,12 @@ process.env.EDIT_KEY = 'edit';
 let __setSvcForTests: typeof import('../lib/supabase').__setSvcForTests;
 let pollWatcher: typeof import('../lib/watchers').pollWatcher;
 let PATCH: typeof import('../app/api/watchers/[id]/route').PATCH;
+let healthWatchdog: typeof import('../lib/health').healthWatchdog;
 before(async () => {
   ({ __setSvcForTests } = await import('../lib/supabase'));
   ({ pollWatcher } = await import('../lib/watchers'));
   ({ PATCH } = await import('../app/api/watchers/[id]/route'));
+  ({ healthWatchdog } = await import('../lib/health'));
 });
 
 // ---- stubbed world ----
@@ -45,6 +47,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     sent.push(JSON.parse(String(init?.body)).text);
     return json({ ok: true });
   }
+  if (url.includes('/movies/bookable')) return json([{ id: 1, name: 'Movie', isNowPlaying: true }]);
   if (url.includes('/dates/bookable')) return json([`${day}T00:00:00`]);
   if (url.includes('/showtimes')) return json([{ dates: [{ movies: [{ experiences: sessions.map((s) => ({
     experienceTypes: s.tags,
@@ -139,4 +142,20 @@ test('a failed write is retried, so the next cycle does not announce the showing
   assert.ok(db.t('showtimes_seen').some((r) => r.showtime_id === 101), 'row stored despite a failed first attempt');
   await cycle();
   assert.equal(sent.filter((m) => /New screening/.test(m)).length, 1, 'no repeat "new" alert next cycle');
+});
+
+test('watchdog: silent while healthy, one alert when broken, one note when recovered', async () => {
+  db.t('watchers').push(W());
+  const beat = (agoSec: number) => db.from('app_config').upsert({ key: 'last_poll_run', value: new Date(Date.now() - agoSec * 1000).toISOString() }, { onConflict: 'key' });
+  await beat(30);
+  await healthWatchdog();
+  assert.equal(sent.length, 0, 'no daily "healthy" message');
+  await beat(40 * 60);                         // checker stopped 40 min ago
+  await healthWatchdog(); await healthWatchdog();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /needs attention/);
+  await beat(30);                              // checker back
+  await healthWatchdog(); await healthWatchdog();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /back to normal/);
 });

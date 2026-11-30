@@ -1,7 +1,7 @@
 // Health, split into the parts that can fail independently. A working web server says nothing about
 // whether seats are being watched, so "ok" means the whole pipeline (poller → Cineplex → delivery) works.
 import { listBookableMovies } from './cineplex/catalog';
-import { getConfig } from './config';
+import { getConfig, setConfig } from './config';
 import { email } from './notify/email';
 import { tg } from './notify/telegram';
 import { svc } from './supabase';
@@ -71,13 +71,14 @@ async function purgeOld() {
   try { await db.from('poll_log').delete().lt('ts', new Date(Date.now() - 7 * 24 * 3600e3).toISOString()); } catch {}
 }
 
-// Daily watchdog cron. Operational alerts go to the operator (same channels for this single-user
-// install) and are deduped for 6 h; they're never mixed into seat alerts.
-export async function healthWatchdog(heartbeat = true): Promise<Health> {
+// Watchdog (pg_cron every 30 min + daily Vercel cron). Silence means healthy: it messages only when
+// something breaks (deduped 6 h) and once when it recovers. Never mixed into seat alerts.
+export async function healthWatchdog(): Promise<Health> {
   const db = svc();
   await purgeOld();
   const h = await checkHealth();
   const nowIso = new Date().toISOString();
+  const wasDown = await getConfig<boolean>('health_down', false);
 
   if (!h.ok) {
     const since = new Date(Date.now() - 6 * 3600e3).toISOString();
@@ -87,10 +88,10 @@ export async function healthWatchdog(heartbeat = true): Promise<Health> {
       await email('SeatWatcher needs attention', `<p>${h.problems.join('<br>')}</p>`);
       await db.from('poll_log').insert({ outcome: 'health_alert', note: h.problems.join(' | '), ts: nowIso });
     }
-  } else if (heartbeat) {
-    const age = h.lastPollAgoSec === null ? 'n/a' : `${Math.round(h.lastPollAgoSec / 60)}m ago`;
-    await tg(`SeatWatcher is healthy — ${h.activeWatchers} active watch${h.activeWatchers === 1 ? '' : 'es'}, last check ${age}.`);
-    await db.from('poll_log').insert({ outcome: 'heartbeat', note: `active=${h.activeWatchers}`, ts: nowIso });
+    if (!wasDown) await setConfig('health_down', true);
+  } else if (wasDown) {
+    await tg('SeatWatcher is back to normal. Seat checks are running again.');
+    await setConfig('health_down', false);
   }
   return h;
 }
